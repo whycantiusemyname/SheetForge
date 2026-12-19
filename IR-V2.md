@@ -26,7 +26,8 @@ Choose a fresh file name. The writer audits the saved formulas against the plan 
 | `-i data.json` | Bind inputs by name. The default is a sibling file such as `balances.json`. |
 | `--check` / `--ir` | Verify, or print canonical text. Typed front ends need no sample values here. |
 | `--trace N` | Record a bounded prefix of block events, including call depth, selected branch and passed values. |
-| `--steps N` / `--work N` | Bound reference execution. The defaults are 1,000,000 block visits and 10,000,000 work units. |
+| `--steps N` | Limit reference execution to N block visits (default 1,000,000). With `--plan` or `-o`, explicitly choose bounded Excel execution (1–4,096). |
+| `--work N` | Limit work in the reference interpreter only. The default is 10,000,000 units. |
 | `--plan` | Check support and estimate formula count before writing an Excel file. |
 | `--workbook file.xlsx` | With a `.sheet.json` map, obtain formulas from the indicated sheet instead of inline cells. Input values still come from JSON. |
 | `--legacy` | Parse a [v1 source](examples/lower_bound.py) and lift each old action to a v2 block, preserving the old program counter and initialized flags. |
@@ -99,11 +100,27 @@ def prefix(values: "Int[4]", n: int):
 
 Here the check remains executable. Inputs −1 and 5 stop at the assertion, 0 sums no terms and 4 sums the entire vector. On the successful path `min(n, 4)` equals n. Emitting that fact for the positive-step range gives the planner a finite upper bound without using any sample input. Explicit comparisons with integer literals or fixed array lengths can also appear in an `and` chain. The front end discards the proof after reassignment or intervening control flow. An `or` alternative supplies no such guarantee. This conservative rule does not solve arbitrary loop termination. Nested symbolic choices are still limited to 32 levels.
 
+## Input-dependent loops
+
+Without a step budget the planner tries to finish expansion from the program and its declared shapes. For a loop whose exit depends on the data, specify a budget at export. The same [routes program](examples/v2/routes.py) runs unchanged through both paths below.
+
+```sh
+python -m sheetforge.v2 examples/v2/routes.py --steps 1100
+python -m sheetforge.v2 examples/v2/routes.py --steps 1100 --plan
+python -m sheetforge.v2 examples/v2/routes.py --steps 1100 -o routes.xlsx
+```
+
+One step enters one IR block. Entering a helper counts. Returning to the rest of its caller's current block costs no extra visit. A return on visit N succeeds. If a further block is needed, the workbook shows `STEP_LIMIT` and clears every output. An earlier fault on the selected path takes priority. Editing the inputs can bring the program back within budget.
+
+The [bounded planner](sheetforge/v2/bounded.py) builds an acyclic layer of formulas per visit. It tracks which paths are reachable and merges values only at the same block with the same stack of return addresses. Suspended callers keep their local variables. Inactive paths cannot publish their errors. The plan counts visits expanded across all paths. An individual run follows one path. In [Routes](outputs/winter26-precision/SheetForge-Routes.xlsx), 1,100 allowed visits expand to 1,412 possible block entries, 7,316 helper rows and 8,513 formulas. The default graph uses 1,061 visits.
+
 ## Excel target limits
 
-The static target accepts numeric and Boolean scalars, vectors and matrices. Direct scalar ASCII text inputs of capacity up to 40 support length and code point operations. Text outputs, general Unicode handling and arbitrary data-dependent loops remain outside this target. Use the reference machine for the full v2 contract. The original [v1 trace layout](IR.md) still supports its own bounded dynamic loops. The adapters and the static target have separate capability limits.
+Both modes accept numeric and Boolean scalars, vectors and matrices. Direct scalar ASCII text inputs of capacity up to 40 support length and code point operations. Text outputs, general Unicode handling and unbounded execution remain outside this target. Use the reference machine for the full v2 contract. The original [v1 trace layout](IR.md) has its own limits.
 
-A dynamic index may choose among up to 128 elements. The planner also limits worksheet width, helper rows, symbolic work and expansion depth. [Bounds propagation](sheetforge/v2/bounds.py) removes checks only when the entire interval fits. Unselected faults do not invalidate a selected result. Changing initial input values does not change the generated formulas. The [portable tests](tests/test_v2_layout.py) reopen generated XML, discard caches and exercise the formulas after edits.
+Each dynamic index is checked per axis. Reads use `CHOOSE` for up to 128 elements. Larger reads use `INDEX` on a contiguous column of validated cells or an immutable copy of the current array. A dynamic write selects a new value for each element. It can exhaust the row budget much earlier than a read.
+
+The [layout limits](sheetforge/v2/layout.py) include 64 columns per matrix, 240,000 helper rows, 4,096 characters per helper formula and 400,000 expanded block visits. Symbolic work is capped at 30 million units by default and 10 million in bounded mode. A small visit budget alone cannot guarantee a workbook fits. [Bounds propagation](sheetforge/v2/bounds.py) removes checks only when the entire interval fits. Changing initial input values does not change the generated formulas. The [portable tests](tests/test_v2_bounded.py) discard caches and exercise the formulas after edits.
 
 Use `--bitmap NAME` for one scalar input and a named matrix of up to 64 by 64. A value of 1 or Boolean true displays black. All other values display white. The numeric values remain on Details. The view uses conditional formatting with a white border and prints on one page.
 

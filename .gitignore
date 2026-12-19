@@ -10,6 +10,7 @@ outputs/winter26-precision/*
 !outputs/winter26-precision/SheetForge.xlsx
 !outputs/winter26-precision/SheetForge-QR.xlsx
 !outputs/winter26-precision/SheetForge-Weighted.xlsx
+!outputs/winter26-precision/SheetForge-Routes.xlsx
 *.pdf
 *.egg-info/
 .coverage

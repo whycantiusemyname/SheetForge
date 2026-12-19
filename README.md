@@ -4,7 +4,7 @@
 
 Code Olympics Winter Championship 2026 · **Precision**
 
-[Open the QR workbook](outputs/winter26-precision/SheetForge-QR.xlsx) · [Read its Python source](examples/v2/qr_v1.py) · [Explore the typed IR](IR-V2.md) · [Step through binary search](outputs/winter26-precision/SheetForge.xlsx)
+[Scan a QR code](outputs/winter26-precision/SheetForge-QR.xlsx) · [Change a route](outputs/winter26-precision/SheetForge-Routes.xlsx) · [Compare three inputs](examples/v2/weighted.py) · [Explore the typed IR](IR-V2.md) · [Step through binary search](outputs/winter26-precision/SheetForge.xlsx)
 
 ## Change a message and scan the result
 
@@ -22,7 +22,23 @@ python -m sheetforge.v2 examples/v2/balances.sheet.json --trace 2
 uv run --python 3.12 --with XlsxWriter==3.2.9 python -m sheetforge.v2 examples/v2/qr_v1.py --bitmap matrix -o live.xlsx
 ```
 
-## Try a different algorithm
+## Change the shortest path
+
+Open [Routes](outputs/winter26-precision/SheetForge-Routes.xlsx). On **Run**, rows and columns of **C8:N19** represent the 12 vertices of a directed graph. A nonzero value gives an edge from the row to the column. **C21** holds the starting vertex. The green cells **C25:C36** show the minimum number of hops to each destination. An unreachable destination has distance −1.
+
+1. **Set N8 to 1.** Vertex 0 now reaches vertex 11 directly. C36 changes from 6 to 1.
+2. **Set C21 to 11.** This vertex has no outgoing edges. C25:C35 change to −1 and C36 becomes 0.
+3. **Set C21 to −1.** The assertion fails and all distances disappear. Restore C21 and N8 to 0 to recover the original result.
+
+The [Python source](examples/v2/routes.py) uses a queue and `while head < tail`. Excel evaluates 8,513 formulas with no circular references. The export command sets a maximum of 1,100 IR block visits, including calls. The initial run takes 1,061. Try the reference command with 1,060 to see `STEP_LIMIT`. A workbook with that same budget also blanks the distances when time runs out.
+
+```sh
+python -m sheetforge.v2 examples/v2/routes.py --steps 1100
+python -m sheetforge.v2 examples/v2/routes.py --steps 1100 --plan
+uv run --python 3.12 --with XlsxWriter==3.2.9 python -m sheetforge.v2 examples/v2/routes.py --steps 1100 -o routes.xlsx
+```
+
+## Compare three sources for a weighted score
 
 In the [weighted score workbook](outputs/winter26-precision/SheetForge-Weighted.xlsx), four scores in **C8:C11** and four weights in **C13:C16** start at **86** in C20 and **TRUE** in C22. Set all scores to 0. The result is a valid zero. Set all weights to 0 and the validity flag turns false. Restore one weight to 1 to recover. An out-of-range integer also returns the pair `(0, FALSE)`. A blank or non-integer instead fails input validation and clears both results.
 
@@ -38,7 +54,7 @@ python -m sheetforge.v2 examples/v2/weighted.sfir
 
 The Python front end takes annotated functions and fixed-shape arrays. It does not implement floats, imports, dynamic list growth, recursion, arbitrary classes or Python exceptions. Every `Int` operation is checked against ±9,999,999. The worksheet reader needs explicit typed ranges on a single sheet. Unsupported formulas, coercions and external references are rejected.
 
-The Excel target handles numeric and Boolean scalars, vectors and matrices, plus direct ASCII text inputs of capacity at most 40. Text outputs, dynamic choices over more than 128 elements and arbitrary data-dependent loops remain unsupported. The IR interpreter can run more programs than this static target can export. See [bounded loops and precise limits](IR-V2.md#bounded-iteration) and the [edge tests](tests/test_v2_idioms.py).
+The Excel target handles numeric and Boolean scalars, vectors and matrices, plus direct ASCII text inputs of capacity at most 40. Larger dynamic reads use `INDEX`. A dynamic write can cost one formula per element. Input-dependent loops can use an explicit budget of 1–4,096 block visits. Workbook size and planning limits still apply. Text outputs and unbounded execution are unsupported. See [the Excel limits](IR-V2.md#excel-target-limits) and [the control-flow tests](tests/test_v2_bounded.py).
 
 ## Trace a dynamic loop in v1
 
@@ -149,6 +165,7 @@ The CLI bounds parsing time in a separate process and never imports the source f
 | Evidence | What it can catch |
 |---|---|
 | [Two source adapters](tests/test_v2_sheet.py) and [Excel edits](tests/v2_excel.py) | Compare compiled Python, typed worksheet imports, handwritten IR and real Excel results. Check invalid edits and recovery. |
+| [Bounded execution](tests/test_v2_bounded.py) | Compare graph search with independent distance relaxation. Check exact limits, branch faults, helper calls, early exits, large indices and recovery. |
 | [Independent QR tests](verify_qr.py) and [native page decoding](verify_qr_excel.py) | Compare complete matrices, all eight candidate scores and the bytes decoded from Excel's printed page. These optional checks use separate pinned tools. |
 | [Hand traces and trusted Python answers](tests/test_semantics.py) | Off-by-one budgets, bad swaps, unassigned locals and disagreement with `math.gcd` or `bisect_left`. The example functions are trusted repository fixtures. |
 | [Python line events](tests/python_trace.py) | Compare worksheet rows directly to line numbers and local variables from the three trusted terminating examples. Two deliberately damaged graphs check that a shared compiler bug is still detectable when the interpreter agrees with Excel. |
