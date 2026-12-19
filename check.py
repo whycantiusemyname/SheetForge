@@ -29,8 +29,8 @@ def source_fingerprint():
     digest = hashlib.sha256()
     files = [ROOT / "check.py", ROOT / "requirements.txt"]
     for folder in ("sheetforge", "tests", "examples"):
-        files.extend((ROOT / folder).glob("*.py"))
-    files.extend((ROOT / "examples").glob("*.json"))
+        files.extend((ROOT / folder).rglob("*.py"))
+    files.extend((ROOT / "examples").rglob("*.json"))
     for path in sorted(files):
         name = path.relative_to(ROOT).as_posix().encode("utf-8")
         content = path.read_bytes().replace(b"\r\n", b"\n")
