@@ -67,16 +67,16 @@ Each tuple below is **(left, right, midpoint)** after the action. A dash represe
 | 8 | 5 | (3, 5, 4) | 5 | (2, 5, 3) | A sees 9, B sees 7 |
 | 9 | 8 | (3, 4, 4) | 6 | (3, 5, 3) | B next tests line 3 |
 | 10 | 3 | (3, 4, 4) | 3 | (3, 5, 3) | |
-| 11 | 4 | (3, 4, 3) | 4 | (3, 5, 3) | |
-| 12 | 5 | (3, 4, 3) | 5 | (3, 5, 3) | Both see 7 |
-| 13 | 6 | (4, 4, 3) | 6 | (3, 5, 3) | B repeats step 9 |
-| 14 | 3 | (4, 4, 3) | 3 | (3, 5, 3) | A exits, B continues |
-| 15 | 9 | (4, 4, 3) | 4 | (3, 5, 3) | A returns 4 |
-| 16 | | | 5 | (3, 5, 3) | |
-| 17 | | | 6 | (3, 5, 3) | B repeats step 9 again |
-| 18 | | | 3 | (3, 5, 3) | |
-| 19 | | | 4 | (3, 5, 3) | |
-| 20 | | | 5 | (3, 5, 3) | |
-| 21 | | | 6 | (3, 5, 3) | B reaches its budget |
+| 11 | 4 | (3, 4, 3) | 4 | (3, 5, 4) | B checks index 4 |
+| 12 | 5 | (3, 4, 3) | 5 | (3, 5, 4) | A sees 7, B sees 9 |
+| 13 | 6 | (4, 4, 3) | 8 | (3, 4, 4) | B narrows the upper bound |
+| 14 | 3 | (4, 4, 3) | 3 | (3, 4, 4) | A exits, B continues |
+| 15 | 9 | (4, 4, 3) | 4 | (3, 4, 3) | A returns 4 |
+| 16 | | | 5 | (3, 4, 3) | B sees 7 |
+| 17 | | | 6 | (3, 4, 3) | B fails to advance left |
+| 18 | | | 3 | (3, 4, 3) | |
+| 19 | | | 4 | (3, 4, 3) | B repeats step 15 |
+| 20 | | | 5 | (3, 4, 3) | |
+| 21 | | | 6 | (3, 4, 3) | B repeats step 17 and reaches its budget |
 
 For target 1, both versions always select the right-bound update. Their midpoint indices are 2, 1 and 0. After three iterations the interval is [0, 0). The final test and return bring both runs to step 15.

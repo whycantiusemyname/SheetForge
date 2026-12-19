@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.venv/
+.work/
+outputs/
+*.xlsx
+*.pdf
+*.egg-info/
+.coverage
+htmlcov/
+.ruff_cache/
