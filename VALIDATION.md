@@ -32,6 +32,8 @@ The [QR workbook](outputs/winter26-precision/SheetForge-QR.xlsx) contains 94,719
 
 The [reference report](docs/qr-verification.json) covers 15 messages per byte length from 1 through 17. All 255 IR executions agreed with CPython. A separate scoring implementation checked 2,040 candidates. All eight masks were selected. Comparing each selected matrix to qrcodegen 1.8.0 with the same mask yielded 112,455 matching modules. ZXing-C++ decoded every raster back to its input bytes.
 
+The [native Excel report](docs/qr-excel-verification.json) records the same 255 messages. The test checked the text actually stored in Run!C8 before reading the numeric matrix, mask, eight scores and codewords. A leading apostrophe must be entered twice to preserve one literal apostrophe. All 255 printed pages decoded to the original bytes without cropping. The digest of input bytes, selected masks and matrices matches the reference run. Three invalid edits cleared the previous grid, and a valid edit restored it. This measures Excel's PDF output and software decoding. A phone camera and a physical printout were not tested.
+
 ## How the checks can fail
 
 1. [Independent answers](tests/test_semantics.py) compare trusted examples with Python's standard library. [Generated expression trees](tests/test_properties.py) give 1,200 additional inputs with independently computed outcomes. The deliberately stalled function is only compiled and run under a finite budget.
