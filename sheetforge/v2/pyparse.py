@@ -22,6 +22,38 @@ def fail(node, message):
     raise ForgeError(f"{here(node)} {message}")
 
 
+def upper_bounds(test, variables):
+    """Facts guaranteed by an assertion on its successful continuation only."""
+    if isinstance(test, ast.BoolOp) and isinstance(test.op, ast.And):
+        for term in test.values:
+            yield from upper_bounds(term, variables)
+    if not isinstance(test, ast.Compare):
+        return
+    operands = [test.left, *test.comparators]
+    for i, op in enumerate(test.ops):
+        left, right = operands[i : i + 2]
+        if isinstance(op, (ast.Gt, ast.GtE)):
+            left, right = right, left
+        elif not isinstance(op, (ast.Lt, ast.LtE)):
+            continue
+        if not isinstance(left, ast.Name) or variables[left.id].type != INT:
+            continue
+        if isinstance(right, ast.Constant) and type(right.value) is int:
+            limit = right.value
+        elif (
+            isinstance(right, ast.Call)
+            and isinstance(right.func, ast.Name)
+            and right.func.id == "len"
+            and len(right.args) == 1
+            and isinstance(right.args[0], ast.Name)
+            and (shape := variables[right.args[0].id].type.shape)
+        ):
+            limit = shape[0]
+        else:
+            continue
+        yield left.id, limit - int(isinstance(op, (ast.Lt, ast.Gt)))
+
+
 def _tree(source):
     if type(source) is not str:
         raise ForgeError("Expected Python source as text.")

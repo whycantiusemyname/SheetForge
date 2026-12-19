@@ -56,6 +56,51 @@ class LayoutTests(unittest.TestCase):
                 self.assertEqual(actual, expected, values)
                 self.assertEqual(tuple(map(type, actual)), tuple(map(type, expected)))
 
+    def test_comparison_boundaries_and_precise_failure_after_a_good_edit(self):
+        source = """def edges(x: int, y: int):
+    return min(x, y), x >= y, x // y
+"""
+        self.compare(
+            compile_python(source),
+            [dict(x=x, y=y) for x, y in [(2, 7), (3, 3), (2, 0), (-5, 3), (1, 1)]],
+        )
+
+    def test_readable_vector_loops_and_asserted_bounds(self):
+        for guard in (
+            "0 <= n <= len(a)",
+            "len(a) >= n >= 0",
+            "0 <= n and n < 5",
+            "5 > n and n >= 0",
+        ):
+            source = f"""def prefix(a: "Int[4]", n: int):
+    assert {guard}
+    total = 0
+    for i in range(n):
+        total += a[i]
+    return total
+"""
+            with self.subTest(guard=guard):
+                self.compare(
+                    compile_python(source),
+                    [dict(a=[1, -3, 9, 8], n=n) for n in (4, 0, 2, 5, -1, 1, 9_999_999, 3)],
+                )
+        source = """def tally(a: "Int[4]"):
+    weighted = 0
+    for i, value in enumerate(a):
+        weighted += i * value
+    for value in a:
+        weighted -= value
+    return weighted, sum(a, 1), min(a), max(a)
+"""
+        self.compare(
+            compile_python(source),
+            [dict(a=a) for a in ([1, 2, 3, 4], [-2, 3, 0, -3], [9_999_999, 1, -2, 0], [0] * 4)],
+        )
+
+    def test_chained_comparison_keeps_short_circuiting_after_export(self):
+        mod = compile_python("def f(x: int): return 0 < x <= 10 // x != 7")
+        self.compare(mod, [dict(x=x) for x in (-5, 0, 1, 3, 4, 5, 9_999_999)])
+
     def test_three_routes_to_excel(self):
         batches = list(sample_values(seed=1024, count=30))
         for path in sorted(SAMPLES.glob("*.sheet.json")):

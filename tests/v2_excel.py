@@ -123,7 +123,7 @@ def check_export(app, root):
 
     batches = list(sample_values(seed=11003, count=32))
     details = []
-    for name in ("balances", "guarded", "transpose", "histogram"):
+    for name in ("balances", "guarded", "transpose", "histogram", "weighted"):
         values = [b[name] for b in batches]
         if name == "balances":
             values.extend(
@@ -141,6 +141,34 @@ def check_export(app, root):
                 edits.extend([dict(items=[0, x, 1, 2]) for x in (-1, 3, -4, 1)])
             details.append(_check_exported(app, root, name + "_" + kind, module, edits))
     for name, source, edits in [
+        (
+            "comparison_edges",
+            """def f(x: int, y: int):
+    return min(x, y), x >= y, x // y
+""",
+            [dict(x=x, y=y) for x, y in [(2, 7), (3, 3), (2, 0), (-5, 3), (1, 1)]],
+        ),
+        (
+            "prefix",
+            """def prefix(a: "Int[4]", n: int):
+    assert 0 <= n <= len(a)
+    s = 0
+    for i in range(n):
+        s += a[i]
+    return s
+""",
+            [dict(a=[4, -3, 6, 8], n=n) for n in (4, 0, -1, 2, 5, 1, 9_999_999, 3)],
+        ),
+        (
+            "enumerate",
+            """def tally(a: "Int[4]"):
+    result = 0
+    for i, value in enumerate(a):
+        result += i * value
+    return result, sum(a, 1), min(a), max(a)
+""",
+            [dict(a=a) for a in ([1, 2, 3, 4], [-2, 3, 0, -3], [9_999_999, 1, -2, 0], [0] * 4)],
+        ),
         (
             "matrix",
             """def f(x: int, y: int, v: int):

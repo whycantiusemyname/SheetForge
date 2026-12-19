@@ -159,6 +159,38 @@ class Expressions:
             fail(node, f"Call arguments do not match {fn.name}.")
         return self.g.emit_many(here(node), "call", (p.type for p in fn.outputs), args, fn.name)
 
+    def fold(self, node, name):
+        """Reduce a vector in source order, with constant IR size and checked arithmetic."""
+        vector = self.expr(node.args[0])
+        if len(vector.type.shape) != 1 or vector.type.element != INT:
+            fail(node, f"{name} expects a fixed one-dimensional Int array.")
+        if name == "sum":
+            initial = self.expr(node.args[1]) if len(node.args) == 2 else literal(0)
+            first, op = 0, "add"
+        else:
+            # All array extents are positive. No sentinel is needed for min/max.
+            initial = self.op(node, "get", INT, vector, literal(0))
+            first, op = 1, name
+        pos = here(node)
+        index = self.g.slot(INT, "index")
+        acc = self.g.slot(INT, "acc")
+        self.g.move((index, acc), (literal(first), initial), pos)
+        head = self.g.new("fold", pos)
+        body = self.g.new("element", pos)
+        done = self.g.new("reduced", pos)
+        self.g.jump(head)
+        self.g.current = head
+        more = self.op(node, "lt", BOOL, index, literal(vector.type.shape[0]))
+        self.g.branch(more, body, done)
+        self.g.current = body
+        item = self.op(node, "get", INT, vector, index)
+        value = self.op(node, op, INT, acc, item)
+        successor = self.op(node, "add", INT, index, literal(1))
+        self.g.move((index, acc), (successor, value), pos)
+        self.g.jump(head)
+        self.g.current = done
+        return acc
+
     def call(self, node):
         if not isinstance(node.func, ast.Name) or node.keywords:
             fail(node, "Use direct positional calls to supported functions.")
@@ -179,9 +211,31 @@ class Expressions:
             if a.type.shape:
                 return self.op(node, "extent", INT, a, literal(0))
             return self.op(node, "length", INT, a)
-        if name in ("max", "min", "abs") and len(node.args) == (1 if name == "abs" else 2):
-            return self.op(node, name, INT, *map(self.expr, node.args))
+        if name == "sum" and len(node.args) in (1, 2):
+            return self.fold(node, name)
+        if name in ("min", "max") and node.args:
+            if len(node.args) == 1:
+                return self.fold(node, name)
+            result = self.expr(node.args[0])
+            for arg in node.args[1:]:
+                result = self.op(node, name, INT, result, self.expr(arg))
+            return result
+        if name == "abs" and len(node.args) == 1:
+            return self.op(node, name, INT, self.expr(node.args[0]))
         fail(node, "Unknown call or wrong argument count.")
+
+    def comparison(self, node, left, i=0):
+        """Evaluate the middle operand once. A false link skips the remaining ones."""
+        op = COMPARE.get(type(node.ops[i]))
+        if not op:
+            fail(node, "Use numeric comparisons or equality.")
+        right = self.expr(node.comparators[i])
+        test = self.op(node, op, BOOL, left, right)
+        if i + 1 == len(node.ops):
+            return test
+        return self.g.choose(
+            here(node), test, lambda: self.comparison(node, right, i + 1), lambda: literal(False)
+        )
 
     def boolean(self, node, index=0):
         value = self.expr(node.values[index])
@@ -233,14 +287,10 @@ class Expressions:
                 return self.op(node, "neg", INT, a)
             if isinstance(node.op, ast.Not):
                 return self.op(node, "not", BOOL, self.truth(node, a))
-        if isinstance(node, ast.Compare) and len(node.ops) == 1 and type(node.ops[0]) in COMPARE:
-            return self.op(
-                node,
-                COMPARE[type(node.ops[0])],
-                BOOL,
-                self.expr(node.left),
-                self.expr(node.comparators[0]),
-            )
+        if isinstance(node, ast.Compare):
+            if len(node.ops) > 64:
+                fail(node, "Split chains with more than 64 comparisons.")
+            return self.comparison(node, self.expr(node.left))
         if isinstance(node, ast.IfExp):
             condition = self.truth(node.test, self.expr(node.test))
             if all(isinstance(arm, (ast.Name, ast.Constant)) for arm in (node.body, node.orelse)):

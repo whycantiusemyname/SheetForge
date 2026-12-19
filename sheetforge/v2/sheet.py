@@ -138,6 +138,18 @@ class _Region:
         coords = [self.g.emit(pos, "sub", INT, v, literal(1)) for v in indices]
         return self.g.emit(pos, "get", ref.type.element, ref, *coords)
 
+    def sumproduct(self, args, pos):
+        if len(args) != 2 or any(arg.op != "region" for arg in args):
+            raise ForgeError("Use SUMPRODUCT with two explicit integer ranges.")
+        a, b = (arg.args[0] for arg in args)
+        if (a.height, a.width) != (b.height, b.width):
+            raise ForgeError("SUMPRODUCT ranges must have the same shape.")
+        total = literal(0)
+        for x, y in zip(a.cells, b.cells, strict=True):
+            product = self.g.emit(pos, "mul", INT, self.cell(x), self.cell(y))
+            total = self.g.emit(pos, "add", INT, total, product)
+        return total
+
     def expression(self, node, pos):
         self.visits += 1
         if self.visits > 32768:
@@ -147,7 +159,7 @@ class _Region:
             return literal(args[0])
         if op == "region":
             if len(args[0].cells) != 1:
-                raise ForgeError("Use a range inside SUM, MIN, MAX or INDEX.")
+                raise ForgeError("Use a range inside an aggregate or INDEX.")
             return self.cell(args[0].cells[0])
         if op == "IF" and len(args) == 3:
             test = self.expression(args[0], pos)
@@ -156,10 +168,16 @@ class _Region:
             )
         if op == "INDEX":
             return self.lookup(args, pos)
+        if op == "SUMPRODUCT":
+            return self.sumproduct(args, pos)
+        if op == "NOT" and len(args) == 1:
+            return self.g.emit(pos, "not", BOOL, self.expression(args[0], pos))
         if op == "INT" and len(args) == 1 and args[0].op == "/":
             values = [self.expression(n, pos) for n in args[0].args]
             return self.g.emit(pos, "fdiv", INT, *values)
-        if op in ("SUM", "MIN", "MAX"):
+        if op in ("SUM", "MIN", "MAX", "AND", "OR"):
+            # Unlike Python and/or, Excel logical aggregates evaluate every input.
+            dtype = BOOL if op in ("AND", "OR") else INT
             items = []
             for child in args:
                 if child.op == "region":
@@ -168,11 +186,11 @@ class _Region:
                     items.append(self.expression(child, pos))
                 if len(items) > MAX_CELLS:
                     raise ForgeError("Aggregate too large.")
-            if any(v.type != INT for v in items):
-                raise ForgeError("Only integer aggregates are supported.")
+            if any(v.type != dtype for v in items):
+                raise ForgeError(f"{op} needs {dtype} arguments without coercion.")
             result = items[0]
             for v in items[1:]:
-                result = self.g.emit(pos, "add" if op == "SUM" else op.lower(), INT, result, v)
+                result = self.g.emit(pos, "add" if op == "SUM" else op.lower(), dtype, result, v)
             return result
         if op in OPS or op == "positive":
             values = [self.expression(n, pos) for n in args]

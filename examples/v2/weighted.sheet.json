@@ -1,0 +1,10 @@
+{
+  "name": "weighted",
+  "sheet": "Grades",
+  "inputs": {"scores": ["A1:A4", "Int[4]"], "weights": ["B1:B4", "Int[4]"]},
+  "outputs": {"score": ["C1", "Int"], "valid": ["C2", "Bool"]},
+  "cells": {
+    "C1": "=IF(C2,INT(SUMPRODUCT(A1:A4,B1:B4)/SUM(B1:B4)),0)",
+    "C2": "=AND(MIN(A1:A4)>=0,MAX(A1:A4)<=100,NOT(OR(MIN(B1:B4)<0,MAX(B1:B4)>100)),MAX(B1:B4)>0)"
+  }
+}

@@ -6,7 +6,7 @@ from ..ir import MAX_INT, ForgeError
 from .builder import Builder, Ref, literal
 from .model import BOOL, INT, Module, Port, Return
 from .pyexpr import Expressions, fixed, range_args
-from .pyparse import fail, here, read, signature
+from .pyparse import fail, here, read, signature, upper_bounds
 from .verify import verify
 
 
@@ -189,27 +189,75 @@ class _Function(Expressions):
         elif left:
             self.g.current, self.aliases = left, aliases
 
-    def iteration(self, node):
-        args = range_args(node.iter)
-        if not isinstance(node.target, ast.Name):
-            fail(node.target, "Use a single loop variable.")
-        start = self.expr(args[0]) if len(args) > 1 else literal(0)
-        end = self.expr(args[1] if len(args) > 1 else args[0])
-        step = fixed(args[2]) if len(args) > 2 else 1
+    def vector_sources(self, node, name):
+        """None denotes the current index. A vector slot stays live across the loop."""
+        it = node.iter
+        unpack = name in ("enumerate", "zip") and name not in self.functions
+        strict = False
+        if unpack:
+            if len(it.args) != (2 if name == "zip" else 1):
+                fail(it, "Use enumerate(vector) or zip(left, right).")
+            if it.keywords:
+                key = it.keywords[0]
+                if not (
+                    name == "zip"
+                    and len(it.keywords) == 1
+                    and key.arg == "strict"
+                    and isinstance(key.value, ast.Constant)
+                    and type(key.value.value) is bool
+                ):
+                    fail(it, "Only a literal strict=True or strict=False is allowed on zip.")
+                strict = key.value.value
+        args = it.args if unpack else [it]
+        vectors = tuple(self.expr(arg) for arg in args)
+        if any(len(v.type.shape) != 1 for v in vectors):
+            fail(it, "Iterate over one-dimensional arrays or a range.")
+        if strict and vectors[0].type.size != vectors[1].type.size:
+            fail(it, "Strict zip needs equal vector lengths.")
+        names = {a.id for a in args if isinstance(a, ast.Name)}
+        for n in ast.walk(node):
+            if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and n.id in names:
+                fail(n, "Do not rebind an array while iterating over it.")
+        sources = (None, *vectors) if unpack and name == "enumerate" else vectors
+        return sources, literal(min(v.type.size for v in vectors))
+
+    def iteration(self, node, bounds):
+        it = node.iter
+        name = it.func.id if isinstance(it, ast.Call) and isinstance(it.func, ast.Name) else None
+        if name == "range":
+            args = range_args(it)
+            start = self.expr(args[0]) if len(args) > 1 else literal(0)
+            stop_expr = args[1] if len(args) > 1 else args[0]
+            end = self.expr(stop_expr)
+            step = fixed(args[2]) if len(args) > 2 else 1
+            if isinstance(stop_expr, ast.Name) and stop_expr.id in bounds and step > 0:
+                # On success min(n, cap) == n. On failure require has already stopped
+                # execution. Expose the fact to ordinary interval analysis in the IR.
+                end = self.op(stop_expr, "min", INT, end, literal(bounds[stop_expr.id]))
+            sources = (None,)
+        else:
+            sources, end = self.vector_sources(node, name)
+            start, step = literal(0), 1
+        if len(sources) == 1:
+            targets = (node.target,)
+        elif isinstance(node.target, ast.Tuple):
+            targets = node.target.elts
+        else:
+            fail(node.target, "Unpack the pair into two loop variables.")
         if not 1 <= abs(step) <= MAX_INT:
             fail(node, "The range step must be a nonzero in-range literal.")
         counter = self.g.slot(INT, "iterator")
         stop = self.g.slot(INT, "stop")
         # range captures both bounds once, even if the body rebinds either.
         self.g.move((counter, stop), (start, end), here(node))
-        return counter, stop, step
+        return counter, stop, step, targets, sources
 
-    def loop(self, node):
+    def loop(self, node, bounds):
         if node.orelse:
             fail(node, "Loop else clauses are unsupported.")
         counted = isinstance(node, ast.For)
         if counted:
-            counter, stop, step = self.iteration(node)
+            counter, stop, step, targets, sources = self.iteration(node, bounds)
         before = self.aliases.copy()
         head = self.g.new("test", here(node))
         body = self.g.new("body", here(node))
@@ -224,7 +272,12 @@ class _Function(Expressions):
         self.g.branch(test, body, done)
         self.g.current = body
         if counted:
-            self.bind(node, (node.target,), (counter,))
+            # Fetch on each visit so writes through aliases affect later elements.
+            values = tuple(
+                counter if v is None else self.op(node.iter, "get", v.type.element, v, counter)
+                for v in sources
+            )
+            self.bind(node, targets, values)
         self.loops.append((advance, done, before))
         self.statements(node.body)
         self.loops.pop()
@@ -248,21 +301,32 @@ class _Function(Expressions):
         self.g.current, self.aliases = done, before
 
     def statements(self, nodes):
+        # Keep proofs local to straight-line code. Never reuse them after a write,
+        # across an alternative path, or from one loop iteration to the next.
+        bounds = {}
         for node in nodes:
             if self.g.current is None:
                 fail(node, "Remove unreachable statements.")
             if isinstance(node, (ast.Assign, ast.AugAssign)):
                 self.assign(node)
+                if bounds:
+                    for name in ast.walk(node):
+                        if isinstance(name, ast.Name) and isinstance(name.ctx, ast.Store):
+                            bounds.pop(name.id, None)
             elif isinstance(node, ast.Return):
                 self.returned(node)
             elif isinstance(node, ast.Assert):
                 if node.msg is not None:
                     fail(node, "Use an assertion without a message.")
                 self.op(node, "require", BOOL, self.truth(node.test, self.expr(node.test)))
+                for name, upper in upper_bounds(node.test, self.locals):
+                    bounds[name] = min(bounds.get(name, upper), upper)
             elif isinstance(node, ast.If):
                 self.conditional(node)
+                bounds.clear()
             elif isinstance(node, (ast.For, ast.While)):
-                self.loop(node)
+                self.loop(node, bounds)
+                bounds.clear()
             elif isinstance(node, (ast.Break, ast.Continue)):
                 if not self.loops:
                     fail(node, "Use break or continue inside a loop.")

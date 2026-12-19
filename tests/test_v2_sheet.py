@@ -28,8 +28,24 @@ def formula(text, kind="Int", **extra):
     )
 
 
+def weighted_values():
+    return [
+        dict(scores=[92, 85, 73, 96], weights=[30, 30, 20, 20]),
+        dict(scores=[0, 0, 0, 0], weights=[0, 100, 0, 0]),
+        dict(scores=[100, 100, 100, 100], weights=[100, 100, 100, 100]),
+        dict(scores=[100, 0, 0, 0], weights=[0, 0, 0, 0]),
+        dict(scores=[0, -1, 10, 55], weights=[1, 1, 1, 0]),
+        dict(scores=[10, 20, 30, 40], weights=[1, 0, 101, 0]),
+        dict(scores=[9_999_999] * 4, weights=[9_999_999] * 4),
+        dict(scores=[1, 2, 3, 4], weights=[-1, 1, 2, 1]),
+    ]
+
+
 def sample_values(seed=120, count=64):
     rng = random.Random(seed)
+    # Preserve the established sequence for the other four programs.
+    fixed = weighted_values()
+    marks = random.Random(seed + 1)
     for i in range(count):
 
         def rand():
@@ -40,6 +56,12 @@ def sample_values(seed=120, count=64):
             "guarded": {"x": rand(), "d": 0 if i % 5 == 0 else rng.randint(-6, 6)},
             "histogram": {"items": [rng.randrange(3) for _ in range(4)]},
             "transpose": {"source": [[rand() for _ in range(3)] for _ in range(2)]},
+            "weighted": fixed[i]
+            if i < len(fixed)
+            else {
+                "scores": [marks.randrange(101) for _ in range(4)],
+                "weights": [marks.randrange(101) for _ in range(4)],
+            },
         }
 
 
@@ -94,6 +116,36 @@ class WorksheetFrontEnd(unittest.TestCase):
                 self.assertEqual(result.outputs, dict(v=[14, 20, 19][i - 1]))
             else:
                 self.assertEqual(result.status, "INDEX_ERROR")
+
+    def test_logical_functions_are_strict_and_eager(self):
+        expr = "=AND(B1>=0,NOT(OR(B1=1,B1>3)),D1:D2)"
+        mod = formula(expr, "Bool", D1=True, D2=True)
+        for x in range(-2, 6):
+            got = run(mod, dict(x=x))
+            self.assertEqual(got.outputs, {"result": x in {0, 2, 3}})
+        for text in ["=OR(TRUE,INT(1/0)=0)", "=AND(FALSE,INT(1/0)=0)"]:
+            self.assertEqual(run(formula(text, "Bool"), {"x": 1}).status, "ZERO_DIVISION")
+        for text in ["=NOT(1)", "=AND(TRUE,B1)", "=OR(FALSE,0)", "=NOT(FALSE,TRUE)"]:
+            with self.subTest(text=text), self.assertRaises(ForgeError):
+                formula(text, "Bool")
+
+    def test_sumproduct_shape_type_and_overflow(self):
+        args = dict(D1=2, D2=-3, E1=4, E2=5, F1=7, F2=8, G1=-2, G2=10)
+        matrix = formula("=SUMPRODUCT(D1:E2,F1:G2)", **args)
+        result = run(matrix, {"x": 0})
+        self.assertEqual(result.outputs, dict(result=2 * 7 + 4 * (-2) - 3 * 8 + 5 * 10))
+        big = formula("=SUMPRODUCT(B1:B2,D1:D2)", B2=1, D1=2, D2=0)
+        self.assertEqual(run(big, {"x": 5_000_000}).status, "INTEGER_RANGE")
+        for text in [
+            "=SUMPRODUCT(D1:D2,F1:G1)",  # equal element count, different shape
+            "=SUMPRODUCT(D1:D2,F1:F2,G1:G2)",
+            "=SUMPRODUCT(D1:D2,7)",
+            "=SUMPRODUCT(D1:D2)",
+        ]:
+            with self.subTest(text=text), self.assertRaises(ForgeError):
+                formula(text, **args)
+        with self.assertRaises(ForgeError):
+            formula("=SUMPRODUCT(D1:D2,F1:F2)", **{**args, "D1": True})
 
     def test_forbidden_references_cycles_and_bad_shapes(self):
         for body in [
