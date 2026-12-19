@@ -11,6 +11,7 @@ from ..ir import ForgeError
 from ..worker import compile_text
 from .codec import dumps, load
 from .legacy import lift
+from .python import compile_python
 from .runtime import DEFAULT_STEPS, DEFAULT_WORK, Machine
 from .types import external
 
@@ -50,7 +51,7 @@ def main(argv=None):
         description="Inspect a .sfir program or run it against typed JSON values.",
     )
     parser.add_argument(
-        "source", type=Path, help="A v2 .sfir file or v1 Python example with --legacy"
+        "source", type=Path, help="A .sfir module, typed .py file, or v1 source with --legacy"
     )
     parser.add_argument(
         "-i", "--inputs", type=Path, help="JSON data, default is the sibling .json file"
@@ -79,6 +80,8 @@ def main(argv=None):
         if args.legacy:
             graph, values = compile_text(read_text(args.source), read_text(path))
             mod = lift(graph)
+        elif args.source.suffix.lower() == ".py":
+            mod = compile_python(read_text(args.source))
         else:
             mod = load(args.source)
         if args.ir:

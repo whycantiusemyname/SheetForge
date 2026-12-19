@@ -118,6 +118,9 @@ def check_rule(inst: Instruction, args: tuple[Type, ...]) -> None:
             "requires equal scalar types. Ordering is numeric.",
         )
         result(BOOL)
+    elif op == "require":
+        require(args == (BOOL,), "requires a Boolean precondition.")
+        result(BOOL)
     elif op in ("and", "or", "not"):
         require(args == ((BOOL,) if op == "not" else (BOOL, BOOL)), "requires Boolean operands.")
         result(BOOL)

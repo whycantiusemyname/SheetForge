@@ -1,0 +1,261 @@
+"""Lower expressions in Python evaluation order. No user code is imported or run."""
+
+import ast
+
+from ..ir import ForgeError
+from .builder import Ref, literal
+from .model import BOOL, INT, Const, array, word
+from .pyparse import fail, here
+from .types import valid_type
+from .verify import MAX_ARGUMENTS
+
+ARITHMETIC = {ast.Add: "add", ast.Sub: "sub", ast.Mult: "mul", ast.FloorDiv: "fdiv", ast.Mod: "mod"}
+BITS = {ast.BitAnd: "band", ast.BitOr: "bor", ast.BitXor: "bxor"}
+COMPARE = {ast.Lt: "lt", ast.LtE: "le", ast.Gt: "gt", ast.GtE: "ge", ast.Eq: "eq", ast.NotEq: "ne"}
+WIDE = word(32)
+
+
+def fixed(node):
+    if isinstance(node, ast.Constant) and type(node.value) is int:
+        return node.value
+    if (
+        isinstance(node, ast.UnaryOp)
+        and isinstance(node.op, ast.USub)
+        and isinstance(node.operand, ast.Constant)
+        and type(node.operand.value) is int
+    ):
+        return -node.operand.value
+    fail(node, "Expected a literal integer.")
+
+
+def range_args(node):
+    if not (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "range"
+        and not node.keywords
+        and 1 <= len(node.args) <= 3
+    ):
+        fail(node, "Expected range(stop) or range(start, stop[, constant_step]).")
+    return node.args
+
+
+class Expressions:
+    def __init__(self, graph, functions):
+        self.g = graph
+        self.functions = functions
+        self.locals = {}
+
+    def op(self, node, op, dtype, *args):
+        return self.g.emit(here(node), op, dtype, *args)
+
+    def lookup(self, node):
+        if not isinstance(node, ast.Name) or node.id not in self.locals:
+            fail(node, "Expected a previously assigned local or argument.")
+        return self.locals[node.id]
+
+    def truth(self, node, value):
+        if value.type == BOOL:
+            return value
+        if value.type == INT:
+            return self.op(node, "ne", BOOL, value, literal(0))
+        fail(node, "Use a Bool or an Int as a condition.")
+
+    def index(self, node):
+        """Resolve nested subscripts one axis at a time, including negative indices."""
+        indices = []
+        while isinstance(node, ast.Subscript):
+            indices.append(node.slice)
+            node = node.value
+        owner = self.lookup(node)
+        if len(indices) != len(owner.type.shape):
+            fail(node, "Index all array dimensions. Partial row aliases are unsupported.")
+        offsets = []
+        for ix, n in zip(reversed(indices), owner.type.shape, strict=True):
+            value = self.expr(ix)
+            offsets.append(self.op(ix, "normalize", INT, value, literal(n)))
+        return node.id, owner, tuple(offsets)
+
+    def scalar_list(self, node):
+        """Flatten rectangular literal rows only. Never duplicate a mutable row."""
+        if not isinstance(node, ast.List):
+            ref = self.expr(node)
+            if ref.type.shape:
+                fail(node, "A list of existing mutable rows would create aliases.")
+            return (), [ref]
+        if not node.elts:
+            fail(node, "An array dimension must be positive.")
+        rows = [self.scalar_list(e) for e in node.elts]
+        inner = rows[0][0]
+        if any(shape != inner for shape, _ in rows):
+            fail(node, "Use a rectangular list literal.")
+        return (len(rows), *inner), [v for _, items in rows for v in items]
+
+    def fill(self, node):
+        shape = []
+        inner = node
+        while isinstance(inner, ast.ListComp):
+            if len(inner.generators) != 1:
+                fail(inner, "Use one range per comprehension level.")
+            gen = inner.generators[0]
+            args = range_args(gen.iter)
+            if (
+                gen.ifs
+                or gen.is_async
+                or not isinstance(gen.target, ast.Name)
+                or len(args) != 1
+                or any(
+                    isinstance(n, ast.Name) and n.id == gen.target.id for n in ast.walk(inner.elt)
+                )
+            ):
+                fail(inner, "Use independent equal rows with a fixed range and unused iterator.")
+            shape.append(fixed(args[0]))
+            inner = inner.elt
+        if (
+            isinstance(inner, ast.BinOp)
+            and isinstance(inner.op, ast.Mult)
+            and isinstance(inner.left, ast.List)
+            and len(inner.left.elts) == 1
+        ):
+            shape.append(fixed(inner.right))
+            inner = inner.left.elts[0]
+        if isinstance(inner, (ast.List, ast.ListComp)):
+            fail(
+                inner, "Repeated mutable rows alias. Use [[value] * width for _ in range(height)]."
+            )
+        first = self.expr(inner)
+        dtype = array(first.type, *shape)
+        if first.type.shape or not valid_type(dtype):
+            fail(node, "Use a scalar initializer and valid positive array dimensions.")
+        return self.op(node, "fill", dtype, first)
+
+    def binary(self, node, operation, left, right):
+        op = type(operation)
+        if op in ARITHMETIC:
+            return self.op(node, ARITHMETIC[op], INT, left, right)
+        if op in BITS or op is ast.RShift:
+            # Nonnegative operands only. Checked casts forbid silent sign changes.
+            a = self.op(node, "cast", WIDE, left)
+            if op is ast.RShift:
+                out = self.op(node, "shr", WIDE, a, right)
+            else:
+                b = self.op(node, "cast", WIDE, right)
+                out = self.op(node, BITS[op], WIDE, a, b)
+            return self.op(node, "cast", INT, out)
+        if op is ast.LShift:
+            # Int left shift must signal an overflow, never drop high bits.
+            one = Ref(Const(WIDE, 1), WIDE)
+            zero = Ref(Const(WIDE, 0), WIDE)
+            power = self.op(node, "shl", WIDE, one, right)
+            empty = self.op(node, "eq", BOOL, left, literal(0))
+            factor = self.op(node, "select", WIDE, empty, zero, power)
+            return self.op(node, "mul", INT, left, self.op(node, "cast", INT, factor))
+        fail(node, "Use integer arithmetic, //, %, bitwise operations or shifts.")
+
+    def helper(self, node):
+        fn = self.functions[node.func.id]
+        args = tuple(map(self.expr, node.args))
+        if tuple(v.type for v in args) != tuple(p.type for p in fn.inputs) or node.keywords:
+            fail(node, f"Call arguments do not match {fn.name}.")
+        return self.g.emit_many(here(node), "call", (p.type for p in fn.outputs), args, fn.name)
+
+    def call(self, node):
+        if not isinstance(node.func, ast.Name) or node.keywords:
+            fail(node, "Use direct positional calls to supported functions.")
+        name = node.func.id
+        if name in self.functions:
+            results = self.helper(node)
+            if len(results) != 1:
+                fail(node, "Unpack the helper results into separate names.")
+            return results[0]
+        if name == "ord" and len(node.args) == 1 and isinstance(node.args[0], ast.Subscript):
+            access = node.args[0]
+            text = self.expr(access.value)
+            length = self.op(node, "length", INT, text)
+            ix = self.op(access, "normalize", INT, self.expr(access.slice), length)
+            return self.op(node, "codepoint", INT, text, ix)
+        if name == "len" and len(node.args) == 1:
+            a = self.expr(node.args[0])
+            if a.type.shape:
+                return self.op(node, "extent", INT, a, literal(0))
+            return self.op(node, "length", INT, a)
+        if name in ("max", "min", "abs") and len(node.args) == (1 if name == "abs" else 2):
+            return self.op(node, name, INT, *map(self.expr, node.args))
+        fail(node, "Unknown call or wrong argument count.")
+
+    def boolean(self, node, index=0):
+        value = self.expr(node.values[index])
+        if value.type != BOOL:
+            fail(node, "Use Boolean operands with and/or to preserve Python result types.")
+        if index == len(node.values) - 1:
+            return value
+        is_or = isinstance(node.op, ast.Or)
+
+        def tail():
+            return self.boolean(node, index + 1)
+
+        def known():
+            return literal(is_or)
+
+        return self.g.choose(here(node), value, known if is_or else tail, tail if is_or else known)
+
+    def expr(self, node):
+        if isinstance(node, ast.Name):
+            return self.lookup(node)
+        if isinstance(node, ast.Constant):
+            try:
+                return literal(node.value)
+            except ForgeError as exc:
+                fail(node, str(exc))
+        if isinstance(node, ast.List):
+            shape, values = self.scalar_list(node)
+            if len(values) > MAX_ARGUMENTS:
+                fail(node, "Use fill and updates for long arrays.")
+            return self.op(node, "pack", array(values[0].type, *shape), *values)
+        if isinstance(node, ast.ListComp) or (
+            isinstance(node, ast.BinOp)
+            and isinstance(node.op, ast.Mult)
+            and isinstance(node.left, ast.List)
+        ):
+            if isinstance(node, ast.BinOp) and len(node.left.elts) != 1:
+                fail(node, "Only a single scalar may be repeated.")
+            return self.fill(node)
+        if isinstance(node, ast.Subscript):
+            _, owner, ix = self.index(node)
+            return self.op(node, "get", owner.type.element, owner, *ix)
+        if isinstance(node, ast.Call):
+            return self.call(node)
+        if isinstance(node, ast.BinOp):
+            return self.binary(node, node.op, self.expr(node.left), self.expr(node.right))
+        if isinstance(node, ast.UnaryOp):
+            a = self.expr(node.operand)
+            if isinstance(node.op, ast.USub):
+                return self.op(node, "neg", INT, a)
+            if isinstance(node.op, ast.Not):
+                return self.op(node, "not", BOOL, self.truth(node, a))
+        if isinstance(node, ast.Compare) and len(node.ops) == 1 and type(node.ops[0]) in COMPARE:
+            return self.op(
+                node,
+                COMPARE[type(node.ops[0])],
+                BOOL,
+                self.expr(node.left),
+                self.expr(node.comparators[0]),
+            )
+        if isinstance(node, ast.IfExp):
+            condition = self.truth(node.test, self.expr(node.test))
+            if all(isinstance(arm, (ast.Name, ast.Constant)) for arm in (node.body, node.orelse)):
+                left, right = self.expr(node.body), self.expr(node.orelse)
+                if left.type.shape:
+                    fail(node, "Array selection may change aliases. Select individual elements.")
+                return self.op(node, "select", left.type, condition, left, right)
+            result = self.g.choose(
+                here(node), condition, lambda: self.expr(node.body), lambda: self.expr(node.orelse)
+            )
+            if result.type.shape:
+                fail(node, "Array selection may change aliases. Select individual elements.")
+            return result
+        if isinstance(node, ast.BoolOp):
+            if len(node.values) > 64:
+                fail(node, "Split expressions with more than 64 Boolean operands.")
+            return self.boolean(node)
+        fail(node, f"Unsupported expression {type(node).__name__}.")

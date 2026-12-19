@@ -288,6 +288,19 @@ def loads(source: str) -> Module:
     return module
 
 
+def parse_type(spec: str) -> Type:
+    """Use exactly the IR's type syntax in source signatures and region maps."""
+    from .types import valid_type
+
+    if type(spec) is not str or len(spec) > 128:
+        raise ForgeError("Expected a short type declaration.")
+    line = _Line(1, spec)
+    dtype = line.dtype()
+    if line.i != len(spec) or not valid_type(dtype):
+        raise ForgeError(f"Invalid type declaration {spec!r}.")
+    return dtype
+
+
 def load(path: Path) -> Module:
     if not path.is_file():
         raise ForgeError("Expected a regular IR file.")

@@ -19,6 +19,7 @@ from .model import (
     text,
     word,
 )
+from .python import compile_python
 from .runtime import Machine, run
 from .verify import verify
 
@@ -38,6 +39,7 @@ __all__ = [
     "Type",
     "array",
     "call",
+    "compile_python",
     "let",
     "run",
     "text",

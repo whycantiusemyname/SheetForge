@@ -71,6 +71,10 @@ def compute(inst: Instruction, args: tuple):
         result = UNARY[op](a)
     elif op == "select":
         result = args[1] if a else args[2]
+    elif op == "require":
+        if not a:
+            raise Trap("ASSERTION_FAILED", "A program precondition failed.")
+        result = a
     elif op == "cast":
         result = a
     elif op == "truncate":

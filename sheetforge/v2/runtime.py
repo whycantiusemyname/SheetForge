@@ -8,7 +8,7 @@ from .model import Branch, Const, Module, Return
 from .types import Array, Value, bind, external
 from .verify import verify
 
-DEFAULT_STEPS = 100_000
+DEFAULT_STEPS = 1_000_000
 DEFAULT_WORK = 10_000_000
 MAX_TRACE_UNITS = 131_072
 MAX_INTERFACE = 1_048_576

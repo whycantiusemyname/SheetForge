@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parent
 def source_fingerprint():
     """Match a report to tested files across archives and line-ending settings."""
     digest = hashlib.sha256()
-    files = [ROOT / "check.py", ROOT / "requirements.txt"]
+    files = [ROOT / "check.py", ROOT / "verify_qr.py", ROOT / "requirements.txt"]
     for folder in ("sheetforge", "tests", "examples"):
         files.extend((ROOT / folder).rglob("*.py"))
     files.extend((ROOT / "examples").rglob("*.json"))
