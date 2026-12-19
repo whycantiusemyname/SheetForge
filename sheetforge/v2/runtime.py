@@ -64,7 +64,8 @@ def _units(value):
     return 1 + len(value) if type(value) is str else 1
 
 
-def _width(dtype):
+def value_width(dtype):
+    """Work units for one value, including capacity for each text element."""
     return dtype.size * (1 + dtype.width if dtype.kind == "Text" else 1)
 
 
@@ -77,7 +78,10 @@ class Machine:
         self.functions = {f.name: f for f in module.functions}
         self.blocks = {f.name: {b.name: b for b in f.blocks} for f in module.functions}
         self.main = self.functions[module.entry]
-        if sum(_width(p.type) for p in (*self.main.inputs, *self.main.outputs)) > MAX_INTERFACE:
+        if (
+            sum(value_width(p.type) for p in (*self.main.inputs, *self.main.outputs))
+            > MAX_INTERFACE
+        ):
             raise ForgeError("Input and output shapes exceed the reference machine capacity.")
 
     def run(self, values: dict, *, steps=DEFAULT_STEPS, work=DEFAULT_WORK, trace=0) -> Run:
@@ -189,7 +193,7 @@ class _Execution:
                     position = ordinal
                     origin = inst.origin or block.origin
                     args = tuple(_read(ref, env) for ref in inst.args)
-                    self.charge(len(args) + sum(_width(p.type) for p in inst.results))
+                    self.charge(len(args) + sum(value_width(p.type) for p in inst.results))
                     if inst.op == "call":
                         target = self.machine.functions[inst.callee]
                         outputs = self.invoke(target, args, depth + 1)

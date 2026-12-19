@@ -6,8 +6,8 @@ from ..ir import MAX_INT
 from .bounds import INT_RANGE, infer, limits, union
 from .compute import Trap, compute
 from .layout import (
+    CHOOSE_LIMIT,
     FIRST_CALC,
-    MAX_DYNAMIC,
     MAX_FORMULA,
     MAX_ROWS,
     MAX_WORK,
@@ -17,7 +17,7 @@ from .layout import (
     atom,
     symbolic,
 )
-from .model import BOOL, INT
+from .model import BOOL, INT, Const
 from .types import Array
 
 INFIX = {
@@ -45,6 +45,14 @@ FUNCTIONS = {
 EMPTY = '""'
 
 
+def read(arg, env):
+    if isinstance(arg, Const):
+        if arg.type.kind == "Text":
+            raise Unsupported("The static Excel target does not implement text constants.")
+        return arg.value
+    return env[arg] if type(arg) is str else arg
+
+
 def error_if(test, code):
     return f'IF({test},"{code}","")'
 
@@ -60,10 +68,12 @@ class Lowering:
         self.state = EMPTY
         self.origin = ""
         self.work = 0
+        self.work_limit = MAX_WORK
         self.intervals = {}
         self.text_sizes = {}
         self.bounded_tests = set()
         self.common = {}
+        self.lookup_ranges = {}
 
     def bounds(self, value):
         if type(value) is str:
@@ -77,8 +87,8 @@ class Lowering:
 
     def charge(self, n):
         self.work += n
-        if self.work > MAX_WORK:
-            raise BudgetExceeded(f"Static Excel work exceeds {MAX_WORK} at {self.origin}.")
+        if self.work > self.work_limit:
+            raise BudgetExceeded(f"Excel planning work exceeds {self.work_limit} at {self.origin}.")
 
     def append(self, op, value="", status=""):
         if len(self.rows) >= MAX_ROWS:
@@ -148,6 +158,8 @@ class Lowering:
     def select(self, cond, yes, no):
         if type(cond) is bool:
             return yes if cond else no
+        if yes is no:
+            return yes
         if isinstance(yes, Array):
             self.charge(len(yes.data))
             data = tuple(self.select(cond, x, y) for x, y in zip(yes.data, no.data, strict=True))
@@ -160,10 +172,6 @@ class Lowering:
     def offset(self, arr, indices):
         if all(type(i) is int for i in indices):
             return arr.offset(indices)
-        if len(arr.data) > MAX_DYNAMIC:
-            raise BudgetExceeded(
-                f"Dynamic access to {len(arr.data)} elements exceeds {MAX_DYNAMIC} at {self.origin}."
-            )
         shape = arr.shape
         tests = []
         terms = []
@@ -176,6 +184,25 @@ class Lowering:
             "offset", f"IF({invalid},0,{'+'.join(terms)})", error_if(invalid, "INDEX_ERROR")
         )
 
+    def lookup_range(self, arr):
+        """Reuse a validated input column, or materialize one immutable snapshot."""
+        cached = self.lookup_ranges.get(id(arr))
+        if cached is not None:
+            return cached[1]
+        self.charge(len(arr.data))
+        first = arr.data[0]
+        start = int(first[1:]) if isinstance(first, str) else 0
+        if not start or not all(v == f"C{start + i}" for i, v in enumerate(arr.data)):
+            start = FIRST_CALC + len(self.rows)
+            # Do not deduplicate these rows. INDEX requires a contiguous range.
+            for v in arr.data:
+                self.append("lookup", value=atom(v))
+        area = f"C{start}:C{start + len(arr.data) - 1}"
+        # Retain the snapshot as well as its identity. Numeric and Boolean
+        # snapshots can compare equal in Python but differ in Excel.
+        self.lookup_ranges[id(arr)] = (arr, area)
+        return area
+
     def array_op(self, op, args, dtype):
         arr = args[0]
         write = op == "set"
@@ -185,8 +212,14 @@ class Lowering:
                 return Array(arr.shape, arr.data[:ix] + (args[-1],) + arr.data[ix + 1 :])
             return arr.data[ix]
         if not write:
+            if len(arr.data) > CHOOSE_LIMIT:
+                # offset already checked every axis. +1 converts to Excel's base.
+                formula = f"INDEX({self.lookup_range(arr)},{ix}+1)"
+                return self.mark(self.cell("get", formula), limits(dtype))
             choices = ",".join(map(atom, arr.data))
             return self.mark(self.cell("get", f"CHOOSE({ix}+1,{choices})"), limits(dtype))
+        # A write has one selector per element. Its cost is charged to the
+        # regular formula-row and work budgets, independent of CHOOSE's arity.
         data = tuple(
             self.mark(self.cell("set", f"IF({ix}={k},{atom(args[-1])},{atom(old)})"), limits(dtype))
             for k, old in enumerate(arr.data)

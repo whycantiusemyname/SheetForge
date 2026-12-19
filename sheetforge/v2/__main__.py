@@ -10,7 +10,7 @@ from ..inputs import read_text
 from ..ir import ForgeError
 from ..worker import compile_text
 from .codec import dumps, load, load_json
-from .layout import BudgetExceeded, Unsupported
+from .layout import MAX_EXCEL_STEPS, BudgetExceeded, Unsupported
 from .legacy import lift
 from .plan import plan
 from .python import compile_python
@@ -80,10 +80,12 @@ def main(argv=None):
     mode.add_argument("--ir", action="store_true", help="Print canonical v2 text without running")
     mode.add_argument("--check", action="store_true", help="Verify the program without running")
     parser.add_argument(
-        "--steps", type=int, default=DEFAULT_STEPS, help="Total block visits including calls"
+        "--steps",
+        type=int,
+        help=f"Total block visits including calls. For Excel, opt into bounded execution (1–{MAX_EXCEL_STEPS}).",
     )
     parser.add_argument(
-        "--work", type=int, default=DEFAULT_WORK, help="Separate execution work budget"
+        "--work", type=int, help="Separate work budget for reference execution only"
     )
     parser.add_argument("--trace", type=int, default=0, help="Maximum recorded block visits")
     args = parser.parse_args(argv)
@@ -91,6 +93,10 @@ def main(argv=None):
         parser.error("--trace needs execution")
     if args.bitmap is not None and not (args.output or args.plan):
         parser.error("--bitmap requires --plan or --output")
+    if args.work is not None and (args.output or args.plan or args.check or args.ir):
+        parser.error("--work needs reference execution")
+    if args.steps is not None and (args.check or args.ir):
+        parser.error("--steps requires execution, --plan or --output")
     is_sheet = args.source.name.lower().endswith(".sheet.json")
     if args.workbook and (not is_sheet or args.legacy):
         parser.error("--workbook requires a .sheet.json region map")
@@ -119,9 +125,10 @@ def main(argv=None):
             )
             return 0
         if args.plan:
-            grid = plan(mod, bitmap=args.bitmap)
+            grid = plan(mod, bitmap=args.bitmap, steps=args.steps)
+            target = "static Excel" if grid.steps is None else f"bounded Excel ({grid.steps} steps)"
             print(
-                f"{grid.name} fits static Excel with {grid.count} formulas, "
+                f"{grid.name} fits {target} with {grid.count} formulas, "
                 f"{len(grid.rows)} calculation rows, {grid.visits} expanded block visits."
             )
             return 0
@@ -134,10 +141,15 @@ def main(argv=None):
                 if exc.name != "xlsxwriter":
                     raise
                 raise ForgeError("Install the pinned XlsxWriter package for .xlsx output.") from exc
-            grid = export(mod, values, args.output, bitmap=args.bitmap)
+            grid = export(mod, values, args.output, bitmap=args.bitmap, steps=args.steps)
             print(f"Created {args.output} with {grid.count} formulas.")
             return 0
-        result = Machine(mod).run(values, steps=args.steps, work=args.work, trace=args.trace)
+        result = Machine(mod).run(
+            values,
+            steps=DEFAULT_STEPS if args.steps is None else args.steps,
+            work=DEFAULT_WORK if args.work is None else args.work,
+            trace=args.trace,
+        )
         print(json.dumps(report(result), ensure_ascii=True, indent=2))
         return 0 if result.status == "RETURNED" else 1
     except (Unsupported, BudgetExceeded) as exc:

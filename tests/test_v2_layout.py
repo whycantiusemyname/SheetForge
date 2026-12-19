@@ -21,18 +21,18 @@ from tests.support import EXAMPLES
 from tests.test_v2_sheet import SAMPLES, sample_values
 
 
-class LayoutTests(unittest.TestCase):
+class FormulaCase(unittest.TestCase):
     def setUp(self):
         tmp = TemporaryDirectory(prefix="sheetforge-check-", dir=EXAMPLES.parent)
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.n = 0
 
-    def compare(self, module, batches):
+    def compare(self, module, batches, *, steps=None):
         self.n += 1
         path = self.root / f"test-{self.n}.xlsx"
         machine = Machine(module)
-        grid = export(module, batches[0], path)
+        grid = export(module, batches[0], path, steps=steps)
         probe = Probe(path)
         self.assertEqual(len(probe.formulas), grid.count)
         for values in batches:
@@ -42,7 +42,7 @@ class LayoutTests(unittest.TestCase):
                 supplied = values[p.name]
                 flat = elements(bind(p.type, supplied, p.name)) if p.type.shape else [supplied]
                 edits.update(zip(region.cells(), flat, strict=True))
-            result = machine.run(values)
+            result = machine.run(values) if steps is None else machine.run(values, steps=steps)
             probe.calculate(edits)
             self.assertEqual(probe.get("Run", "C4"), result.status, values)
             for region in grid.outputs:
@@ -56,6 +56,8 @@ class LayoutTests(unittest.TestCase):
                 self.assertEqual(actual, expected, values)
                 self.assertEqual(tuple(map(type, actual)), tuple(map(type, expected)))
 
+
+class LayoutTests(FormulaCase):
     def test_comparison_boundaries_and_precise_failure_after_a_good_edit(self):
         source = """def edges(x: int, y: int):
     return min(x, y), x >= y, x // y
@@ -179,8 +181,8 @@ class LayoutTests(unittest.TestCase):
     def test_budget_diagnostic_is_distinct_from_unsupported_or_invalid(self):
         with self.assertRaises(Unsupported):
             plan(compile_python("def f(x: int):\n    while x:\n        x -= 1\n    return x"))
-        with self.assertRaises(BudgetExceeded):
-            plan(compile_python("def f(i: int):\n    a = [0]*129\n    return a[i]"))
+        with self.assertRaisesRegex(BudgetExceeded, "dimensions"):
+            plan(compile_python('def f(a: "Int[2,65]"): return a[0][0]'))
         with self.assertRaisesRegex(ForgeError, "Invalid type"):
             compile_python('def f(a: "Int[0]"): return a')
         with self.assertRaises(Unsupported):

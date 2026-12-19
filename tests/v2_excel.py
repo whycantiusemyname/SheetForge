@@ -5,6 +5,7 @@ import json
 from sheetforge.v2 import Machine, compile_python, compile_sheet
 from sheetforge.v2.formulas import area
 
+from .bounded_samples import native_cases
 from .test_v2_sheet import SAMPLES, sample_values
 
 
@@ -67,7 +68,7 @@ def check_import(app):
     return {"runs": sum(details.values()), "by_program": details}
 
 
-def _check_exported(app, root, name, module, edits):
+def _check_exported(app, root, name, module, edits, *, steps=None):
     from sheetforge.v2.book import export
     from sheetforge.v2.layout import elements
     from sheetforge.v2.types import bind
@@ -76,16 +77,16 @@ def _check_exported(app, root, name, module, edits):
 
     path = root / ("v2_" + name + ".xlsx")
     machine = Machine(module)
-    grid = export(module, edits[0], path)
-    steps = failures = 0
+    grid = export(module, edits[0], path, steps=steps)
+    total_steps = failures = 0
     with open_book(app, path) as book:
         page = book.Worksheets("Run")
         for i, data in enumerate(edits):
             if i:
                 for region in grid.inputs:
                     page.Range(region.span).Value2 = _matrix(data[region.port.name])
-            result = machine.run(data)
-            steps += result.steps
+            result = machine.run(data) if steps is None else machine.run(data, steps=steps)
+            total_steps += result.steps
             failures += result.status != "RETURNED"
             actual = page.Range("C4").Value2
             if actual != result.status:
@@ -112,7 +113,7 @@ def _check_exported(app, root, name, module, edits):
         "program": name,
         "runs": len(edits),
         "fault_cases": failures,
-        "reference_steps": steps,
+        "reference_steps": total_steps,
         "formulas": grid.count,
     }
 
@@ -204,6 +205,8 @@ def check_export(app, root):
         ),
     ]:
         details.append(_check_exported(app, root, name, compile_python(source), edits))
+    for name, module, limit, edits in native_cases():
+        details.append(_check_exported(app, root, name, module, edits, steps=limit))
     return {
         "workbooks": len(details),
         "runs": sum(x["runs"] for x in details),

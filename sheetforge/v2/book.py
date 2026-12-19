@@ -93,7 +93,10 @@ def _write(path, grid, initial, formulas):
         )
         base(run, "SheetForge", grid.width, fmt, INK)
         run.set_column("B:B", 26)
-        run.set_column(2, grid.width - 1, 15)
+        wide = not front and grid.width >= 11
+        run.set_column(2, grid.width - 1, 12 if wide else 15)
+        if wide:
+            run.set_zoom(85)
         run.set_row(3, 29)
         run.set_row(4, 20)
         run.set_row(5, 8)
@@ -103,14 +106,17 @@ def _write(path, grid, initial, formulas):
         run.merge_range(3, 2, 3, grid.width - 1, "", fmt["state"])
         formula(run, "C4", run_forms["C4"], fmt["state"])
         highlight(run, "C4", '=C4<>"RETURNED"', fmt["invalid"])
+        note = "Edit blue cells. Results recalculate in Excel. Open Calc to inspect each formula."
+        if front:
+            note = "Edit C8 on Run. This sheet mirrors the input and all numeric outputs."
+        if grid.steps is not None:
+            note = f"Edit blue cells on Run. Limit of {grid.steps} block visits. STEP_LIMIT clears results."
         run.merge_range(
             4,
             1,
             4,
             grid.width - 1,
-            "Edit C8 on Run. This sheet mirrors the input and all numeric outputs."
-            if front
-            else "Edit blue cells. Results recalculate in Excel. Open Calc to inspect each formula.",
+            note,
             fmt["note"],
         )
         for items, role, label in (
@@ -120,10 +126,19 @@ def _write(path, grid, initial, formulas):
             if not items:
                 continue
             top = items[0].first - 2
-            run.merge_range(top, 1, top, grid.width - 1, role, fmt["band"])
+            if front or items[0].width == 1:
+                run.merge_range(top, 1, top, grid.width - 1, role, fmt["band"])
             run.set_row(top, 22)
             for r in items:
                 p = r.port
+                if not front and r.width > 1:
+                    # Use the existing empty separator above each matrix. All
+                    # source coordinates stay fixed when a legend is added.
+                    legend = r.first - 2
+                    run.write_string(legend, 1, role + "  /  column", fmt["header"])
+                    for col in range(r.width):
+                        run.write_number(legend, col + 2, col, fmt["header"])
+                    run.set_row(legend, 22)
                 for offset in range(r.height):
                     row = r.first - 1 + offset
                     name = p.name if r.height == 1 else f"{p.name}  [{offset}]"
@@ -159,6 +174,8 @@ def _write(path, grid, initial, formulas):
             fmt["subtle"],
         )
         run.print_area(0, 0, last, grid.width - 1)
+        if wide and last <= 42:
+            run.fit_to_pages(1, 1)
         calc.hide_gridlines(2)
         calc.set_tab_color(BLUE)
         calc.freeze_panes(4, 2)
@@ -202,9 +219,11 @@ def _audit(path, grid, formulas):
                 raise ForgeError(f"Stored worksheet formulas differ from plan on sheet {index}.")
 
 
-def export(module, values, destination: Path, *, bitmap: str | None = None) -> Plan:
+def export(
+    module, values, destination: Path, *, bitmap: str | None = None, steps: int | None = None
+) -> Plan:
     """Keep initial values out of planning and validate the serialized formulas."""
-    grid = plan(module, bitmap=bitmap)
+    grid = plan(module, bitmap=bitmap, steps=steps)
     initial = _initial(grid, values)
     formulas = _formulas(grid)
     with publish_new(destination) as tmp:

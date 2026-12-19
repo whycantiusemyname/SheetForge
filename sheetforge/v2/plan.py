@@ -1,26 +1,21 @@
 """Partial evaluation of verified IR. Only declared shapes and literals are static."""
 
+from ..ir import ForgeError
+from .bounded import expand
 from .joins import joins
 from .layout import (
     FIRST_INPUT,
     MAX_BLOCK_VISITS,
+    MAX_EXCEL_STEPS,
     MAX_ROWS,
     BudgetExceeded,
     Plan,
     Unsupported,
     regions,
 )
-from .lowering import Lowering
-from .model import Branch, Const, Module, Return
+from .lowering import Lowering, read
+from .model import Branch, Module, Return
 from .verify import verify
-
-
-def _read(arg, env):
-    if isinstance(arg, Const):
-        if arg.type.kind == "Text":
-            raise Unsupported("The static Excel target does not implement text constants.")
-        return arg.value
-    return env[arg] if type(arg) is str else arg
 
 
 class _Planner(Lowering):
@@ -34,24 +29,28 @@ class _Planner(Lowering):
     def invoke(self, name, args):
         fn = self.functions[name]
         inputs = {p.name: v for p, v in zip(fn.inputs, args, strict=True)}
-        initial = tuple(_read(a, inputs) for a in fn.entry.args)
+        initial = tuple(read(a, inputs) for a in fn.entry.args)
         return self.walk(name, inputs, fn.entry.target, initial, None, ())
+
+    def visit(self, name, label):
+        self.visits += 1
+        if self.visits > MAX_BLOCK_VISITS:
+            raise BudgetExceeded(
+                f"Static expansion exceeds {MAX_BLOCK_VISITS} block visits at {name}.{label}."
+            )
+        block = self.blocks[name][label]
+        self.charge(1 + len(block.params))
+        return block
 
     def walk(self, name, inputs, label, incoming, stop, active):
         while label != stop:
-            self.visits += 1
-            if self.visits > MAX_BLOCK_VISITS:
-                raise BudgetExceeded(
-                    f"Static expansion exceeds {MAX_BLOCK_VISITS} block visits at {name}.{label}."
-                )
-            block = self.blocks[name][label]
+            block = self.visit(name, label)
             env = inputs.copy()
             env.update((p.name, v) for p, v in zip(block.params, incoming, strict=True))
-            self.charge(1 + len(incoming))
             location = block.origin or f"{name}.{label}"
             for inst in block.body:
                 self.origin = inst.origin or location
-                args = tuple(_read(a, env) for a in inst.args)
+                args = tuple(read(a, env) for a in inst.args)
                 if inst.op == "call":
                     results = self.invoke(inst.callee, args)
                 else:
@@ -61,16 +60,19 @@ class _Planner(Lowering):
             if isinstance(end, Return):
                 if stop is not None:
                     raise Unsupported(f"Unable to join control paths at {location}.")
-                return tuple(_read(a, env) for a in end.args)
+                return tuple(read(a, env) for a in end.args)
             if isinstance(end, Branch):
-                condition = _read(end.condition, env)
+                condition = read(end.condition, env)
                 if type(condition) is not bool:
                     if label in active and condition not in self.bounded_tests:
                         raise Unsupported(
-                            f"Input-dependent loop at {location} needs a stateful Excel layout."
+                            f"Input-dependent loop at {location}. Use --steps N for bounded Excel."
                         )
                     if len(active) >= 32:
-                        raise BudgetExceeded(f"Too many nested formula selections at {location}.")
+                        raise BudgetExceeded(
+                            f"Too many nested formula selections at {location}. "
+                            "Use --steps N for bounded Excel."
+                        )
                     if name not in self.joins:
                         self.joins[name] = joins(self.functions[name])
                     join = self.joins[name][label]
@@ -81,7 +83,7 @@ class _Planner(Lowering):
                     states = []
                     for edge in (end.yes, end.no):
                         self.state = prior
-                        params = tuple(_read(a, env) for a in edge.args)
+                        params = tuple(read(a, env) for a in edge.args)
                         values.append(
                             self.walk(name, inputs, edge.target, params, join, (*active, label))
                         )
@@ -97,13 +99,15 @@ class _Planner(Lowering):
                     continue
                 end = end.yes if condition else end.no
             label = end.target
-            incoming = tuple(_read(a, env) for a in end.args)
+            incoming = tuple(read(a, env) for a in end.args)
         return incoming
 
 
-def plan(module: Module, *, bitmap: str | None = None) -> Plan:
+def plan(module: Module, *, bitmap: str | None = None, steps: int | None = None) -> Plan:
     """The API deliberately accepts no input values. Never specialize to a sample."""
     verify(module)
+    if steps is not None and (type(steps) is not int or not 1 <= steps <= MAX_EXCEL_STEPS):
+        raise ForgeError(f"Choose an integer Excel step budget in [1, {MAX_EXCEL_STEPS}].")
     planner = _Planner(module)
     fn = planner.functions[module.entry]
     inputs, first = regions(fn.inputs, FIRST_INPUT)
@@ -120,9 +124,11 @@ def plan(module: Module, *, bitmap: str | None = None) -> Plan:
     if sum(r.port.type.size for r in (*inputs, *outputs)) > MAX_ROWS:
         raise BudgetExceeded("Too many visible input and result cells.")
     refs = tuple(planner.input(r) for r in inputs)
-    results = planner.invoke(module.entry, refs)
     if any(r.port.type.kind == "Text" for r in outputs):
         raise Unsupported("This target requires numeric or Boolean outputs.")
+    results = (
+        planner.invoke(module.entry, refs) if steps is None else expand(planner, fn, refs, steps)
+    )
     return Plan(
         module.entry,
         inputs,
@@ -133,4 +139,5 @@ def plan(module: Module, *, bitmap: str | None = None) -> Plan:
         planner.visits,
         planner.work,
         image,
+        steps,
     )

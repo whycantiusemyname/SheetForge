@@ -10,7 +10,8 @@ from .types import Array
 MAX_ROWS = 240_000
 MAX_BLOCK_VISITS = 400_000
 MAX_FORMULA = 4096
-MAX_DYNAMIC = 128
+CHOOSE_LIMIT = 128
+MAX_EXCEL_STEPS = 4096
 MAX_WORK = 30_000_000
 FIRST_CALC = 5
 FIRST_INPUT = 8
@@ -80,6 +81,7 @@ class Plan:
     visits: int
     work: int
     bitmap: Region | None = None
+    steps: int | None = None
 
     @property
     def readouts(self):
