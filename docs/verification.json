@@ -1,0 +1,253 @@
+{
+  "source_sha256": "bd23464ea8f04f0d7c96b1799c1f6e260dafa07df6207f9e04e3655491c16a06",
+  "python": "3.12.10",
+  "xlsxwriter": "3.2.9",
+  "seed": 20261219,
+  "extended": true,
+  "portable": {
+    "tests": 50,
+    "passed": true,
+    "skipped": 0
+  },
+  "Excel": {
+    "engine": "Microsoft Excel 16.0 build 20625",
+    "runs": 594,
+    "executed_steps": 8153,
+    "workbooks": 37,
+    "edit_count_timed": 509,
+    "median_open_ms": 111.0,
+    "median_edit_ms": 18.21,
+    "files": [
+      {
+        "program": "gcd",
+        "formulas": 3909,
+        "bytes": 55148,
+        "open_ms": 555.75
+      },
+      {
+        "program": "gcd_limit",
+        "formulas": 279,
+        "bytes": 14526,
+        "open_ms": 200.09
+      },
+      {
+        "program": "gcd_exact",
+        "formulas": 309,
+        "bytes": 14870,
+        "open_ms": 190.89
+      },
+      {
+        "program": "lower_bound",
+        "formulas": 6137,
+        "bytes": 79370,
+        "open_ms": 188.36
+      },
+      {
+        "program": "search_exact",
+        "formulas": 826,
+        "bytes": 21648,
+        "open_ms": 109.18
+      },
+      {
+        "program": "search_limit",
+        "formulas": 779,
+        "bytes": 21131,
+        "open_ms": 155.93
+      },
+      {
+        "program": "stalled",
+        "formulas": 1042,
+        "bytes": 24091,
+        "open_ms": 138.98
+      },
+      {
+        "program": "guard",
+        "formulas": 139,
+        "bytes": 12832,
+        "open_ms": 111.0
+      },
+      {
+        "program": "signed",
+        "formulas": 158,
+        "bytes": 13023,
+        "open_ms": 104.33
+      },
+      {
+        "program": "limits",
+        "formulas": 123,
+        "bytes": 12484,
+        "open_ms": 138.16
+      },
+      {
+        "program": "index_first",
+        "formulas": 163,
+        "bytes": 13252,
+        "open_ms": 105.2
+      },
+      {
+        "program": "division_first",
+        "formulas": 163,
+        "bytes": 13257,
+        "open_ms": 97.25
+      },
+      {
+        "program": "predicate",
+        "formulas": 304,
+        "bytes": 14658,
+        "open_ms": 104.03
+      },
+      {
+        "program": "two_arrays",
+        "formulas": 115,
+        "bytes": 12417,
+        "open_ms": 98.84
+      },
+      {
+        "program": "constant",
+        "formulas": 50,
+        "bytes": 10711,
+        "open_ms": 101.06
+      },
+      {
+        "program": "last_fault",
+        "formulas": 74,
+        "bytes": 11638,
+        "open_ms": 99.49
+      },
+      {
+        "program": "sum_vector",
+        "formulas": 2455,
+        "bytes": 39928,
+        "open_ms": 168.01
+      },
+      {
+        "program": "inversions",
+        "formulas": 3268,
+        "bytes": 48779,
+        "open_ms": 166.4
+      },
+      {
+        "program": "rotate",
+        "formulas": 146,
+        "bytes": 12767,
+        "open_ms": 114.39
+      },
+      {
+        "program": "tree_4",
+        "formulas": 159,
+        "bytes": 13269,
+        "open_ms": 94.4
+      },
+      {
+        "program": "tree_15",
+        "formulas": 115,
+        "bytes": 12380,
+        "open_ms": 106.15
+      },
+      {
+        "program": "tree_32",
+        "formulas": 205,
+        "bytes": 14265,
+        "open_ms": 117.71
+      },
+      {
+        "program": "tree_40",
+        "formulas": 148,
+        "bytes": 13090,
+        "open_ms": 109.98
+      },
+      {
+        "program": "tree_49",
+        "formulas": 163,
+        "bytes": 13468,
+        "open_ms": 118.02
+      },
+      {
+        "program": "tree_62",
+        "formulas": 139,
+        "bytes": 12977,
+        "open_ms": 107.92
+      },
+      {
+        "program": "tree_66",
+        "formulas": 121,
+        "bytes": 12661,
+        "open_ms": 88.98
+      },
+      {
+        "program": "tree_79",
+        "formulas": 143,
+        "bytes": 13164,
+        "open_ms": 98.82
+      },
+      {
+        "program": "tree_89",
+        "formulas": 249,
+        "bytes": 15052,
+        "open_ms": 114.49
+      },
+      {
+        "program": "tree_95",
+        "formulas": 203,
+        "bytes": 14186,
+        "open_ms": 131.35
+      },
+      {
+        "program": "tree_113",
+        "formulas": 161,
+        "bytes": 13416,
+        "open_ms": 84.11
+      },
+      {
+        "program": "tree_184",
+        "formulas": 174,
+        "bytes": 13702,
+        "open_ms": 88.26
+      },
+      {
+        "program": "four_vectors",
+        "formulas": 531,
+        "bytes": 20765,
+        "open_ms": 110.28
+      },
+      {
+        "program": "single_line",
+        "formulas": 139,
+        "bytes": 12541,
+        "open_ms": 127.95
+      },
+      {
+        "program": "nested_guard",
+        "formulas": 269,
+        "bytes": 14976,
+        "open_ms": 110.79
+      },
+      {
+        "program": "all_writers",
+        "formulas": 15425,
+        "bytes": 194072,
+        "open_ms": 230.91
+      },
+      {
+        "program": "unicode",
+        "formulas": 85,
+        "bytes": 12000,
+        "open_ms": 197.01
+      },
+      {
+        "program": "long_loop",
+        "formulas": 24637,
+        "bytes": 277945,
+        "open_ms": 1076.97
+      }
+    ]
+  },
+  "Calc": {
+    "engine": "LibreOffice 26.2.3.2 70e089b17412e4cb7773e41413306b17a2328c34",
+    "workbooks": 53,
+    "runs": 53,
+    "executed_steps": 1400
+  },
+  "passed": true,
+  "elapsed_s": 84.44
+}

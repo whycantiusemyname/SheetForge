@@ -2,9 +2,9 @@
 
 **Compile a Python function into an Excel workbook you can step through.** Change an input, scroll back through the decisions, and inspect the formula that produced any state. The workbook runs offline with Excel's ordinary calculation engine.
 
-Design proposal · 19 December 2026 · Code Olympics Winter · Precision
+Code Olympics Winter · Precision · M1 and M2
 
-This is a specification. All examples below are acceptance targets, not measured results.
+The tables define the intended behavior. [Validation](VALIDATION.md) records which cases and engines were actually exercised.
 
 ## Competition scope
 
@@ -28,7 +28,7 @@ Keep a single backend. Only the compiler knows the physical addresses. The inter
 1. **Parse and validate.** Use Python 3.12's syntax tree as data. Allow only documented nodes and names. Never import or execute the supplied module. Reject decorators, defaults, arbitrary annotations, top-level side effects, attribute access and calls outside the allowlist. Reserve intrinsic names. Track file, line, column and original source text.
 2. **Lower to a typed control-flow graph.** One node represents one visible action. Assign stable node IDs in deterministic order, with explicit edges for branches and back edges. Reject unresolved names, incompatible types and reads that may precede assignment. Require an explicit value return on all reachable fall-through paths.
 3. **Verify the IR.** Check unique IDs, valid targets, register ownership, widths, input shapes, types, reachability and a single entry. The graph can contain cycles. Each node's expression graph must be acyclic. Keep a source span for each expression that can fault.
-4. **Plan a finite grid.** Allocate state columns and expression helpers, then estimate row count, columns, formula lengths and total cells before creating a file. Reject oversized plans with the offending source span and a smaller suggested budget.
+4. **Plan a finite grid.** Allocate state columns and expression helpers, then check width, formula counts, lengths and nesting before creating a file. Reject oversized plans. For excess formula counts, suggest a smaller step budget.
 5. **Emit the workbook.** Use XlsxWriter for packaging, formatting and explicit text/formula writes. Reserve compiler-owned coordinates for all references. Write to a temporary sibling and publish only after a structural check. Refuse accidental overwrite.
 6. **Verify separately.** A small interpreter consumes the same IR for diagnostics. Excel receives formulas derived from every node and edge. The interpreter's execution history never determines which branches get emitted.
 
@@ -48,13 +48,19 @@ One visit to a node consumes one step. An ordered group of temporary calculation
 
 | Sheet | Reader sees | Responsibility |
 |---|---|---|
-| Run | Blue editable inputs, result, terminal status, steps used and last line | Validate input cells. Read terminal values from the last state row. No result unless status is RETURNED. |
+| Run | Editable inputs, result, status, steps, source and an operation inspector | Validate input cells. Read terminal values from the last active state. Publish a result only for RETURNED. |
 | Trace | Step, executed node, source line, action, changed variables, next node and status | Freeze headers. Show before/after by adjacent rows. Highlight changed cells and faults with text as well as color. Keep scratch columns grouped. |
 | Source | Line numbers, Python source, corresponding node IDs and expressions | Explicit string cells, no formula or hyperlink inference. No local machine paths. |
 
 **Row 0** is the initialized state. Invalid inputs stop here with INPUT_ERROR and a field location. **Rows 1 through N** each dispatch the previous state's next node. An action that returns or faults on row N wins over the budget limit. Otherwise, after the Nth active action, status becomes STEP_LIMIT. The next unexecuted node is available for diagnosis. After a terminal state, carry the summary forward unchanged, do not increment the counter, and leave the visible tail blank. Every guard reads the current run's inputs or earlier cells. Recalculation never depends on a previous run's outputs.
 
 Generate fixed formula fragments for each node. Enable only the node selected by the incoming program counter. Split complex expressions into bounded helpers. Risky operations get safe denominators or safe indices plus separate fault flags. Route each variable only through the nodes that write it, with the incoming value as the default. Use scalar IF, INT, INDEX, simple comparisons and arithmetic. Avoid volatile references, dynamically interpreted text and long nested dispatch chains. A missing or invalid node must fail visibly.
+
+### Following one action
+
+The selector on Run is downstream of the calculation. A blank selection follows the last active step. A value outside the current history shows **Invalid step** and leaves the answer intact. The selected node identifies the corresponding source line and a contiguous list of operations. For each operation, the inspector reads input variables from the previous snapshot, earlier temporaries from the same step and the output from the actual helper column. The first failing operation shows its status and suppresses the rest. The inspector never re-executes the program.
+
+For example, at step 4 of the [search](examples/lower_bound.py) with target 8, the inspector shows AT reading index 2 and yielding 5. The comparison reads 5 and 8, produces TRUE and sends control to node 5. Both bounds stay unchanged until the next step. The [sample workbook](outputs/winter26-precision/SheetForge.xlsx) opens at this exact decision with a different target, so one edit reveals both paths.
 
 ### Reference trace for M1
 
@@ -84,22 +90,22 @@ Every compiler-created dependency must stay within the planned ranges. Fail the 
 
 ### Resource envelope
 
-These are proposed product limits for a first release. Adjust downward if engine tests show slow recalculation. They are intentionally below the host application's ceilings.
+The CLI enforces these limits before publishing a workbook. The caps bound the size of generated formulas and the amount of work each edit can trigger.
 
-| Dimension | Initial target |
+| Dimension | Limit |
 |---|---|
 | Source and initial JSON | 32 KiB each, reject oversized input before parsing. Reject invalid UTF-8 and disallowed control characters. |
 | Parser | Bound token count, delimiter nesting and expression depth. Use a bounded worker for hostile source. Handle parse and recursion failures explicitly. |
-| Program | 64 actions, 16 user scalar registers, 4 vectors of up to 32 elements. Reject unsupported constructs even in dead branches. |
+| Program | 64 actions, 256 calculations, 16 scalar slots and 4 vectors of up to 32 elements. Reject unsupported constructs even in dead branches. |
 | Steps | 128 by default, 1–1,024 on request, subject to workbook size. |
 | Layout | 384 columns per trace, 250,000 formula cells per workbook including all traces, 4,096 characters and 32 nested levels per generated formula. |
 | Output | Only static workbook parts and compiler-owned formulas. Explicit string writes for identifiers, comments and source. No formula inference, external hyperlinks or machine-specific paths. |
 
 Calculate the entire file size in formula cells before writing. For example, 256 formula cells per step and 1,024 steps already require 262,144 formula cells before initialization and summaries. Reject that request with a smaller feasible budget. Never silently shorten a run.
 
-## Verification plan
+## Verification
 
-The clean-checkout path will document one command for the complete test suite. Use an explicitly pinned compiler dependency. The default run must exercise parsing, semantics, formula generation and workbook structure on a CPU. Report the engine name and version for recalculation tests and identify unavailable engines separately. A strict release run must fail if the required Excel checks cannot execute.
+The [one-command suite](README.md#run-the-tests-from-a-clean-checkout) pins the compiler dependency. The default run exercises parsing, semantics, generated formulas and workbook structure on a CPU. It reports available engine versions and explicitly lists skips. A strict run fails when a required engine is unavailable.
 
 | Layer | Independent question | Evidence to retain |
 |---|---|---|
@@ -112,7 +118,7 @@ The clean-checkout path will document one command for the complete test suite. U
 
 The [acceptance cases](IR.md#8-what-would-falsify-this-design) define required outcomes. Also check invalid UTF-8, oversized or deeply nested input, unexpected syntax, wrong vector shapes, dangerous-looking text in comments and failure to write a destination. Every diagnostic should show the field or span and one actionable correction.
 
-**Release evidence.** Record the source revision, fixed seeds, engine versions, cold-open time, warm input-edit latency, file size, formula count and any skipped tests. For failures retain the smallest reproducer available, original seed and first actual mismatch. Never present a stored formula cache or an interpreter result as Excel evidence.
+**Release evidence.** Record the source revision, fixed seeds, engine versions, workbook open time within a running instance, warm input-edit latency, file size, formula count and any skipped tests. For failures retain the smallest reproducer available, original seed and first actual mismatch. Never present a stored formula cache or an interpreter result as Excel evidence.
 
 ## Constraints and prior work
 

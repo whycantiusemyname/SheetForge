@@ -1,10 +1,10 @@
 # Change a cell, follow the search
 
-**Proposed 75-second walkthrough for Precision.** Each workbook contains one compiled program. The figures below are hand-derived acceptance targets.
+**75-second walkthrough for Precision.** [Open the sample workbook](outputs/winter26-precision/SheetForge.xlsx) or [rebuild it](README.md#compile-a-function). The [validation notes](VALIDATION.md) distinguish the hands-on Excel checks from the hand-derived trace below.
 
 ## What to show
 
-Compile the lower-bound search in [IR.md](IR.md#6-worked-lowering-records) once. The input is a sorted vector and a target. The result is the first zero-based position holding at least the target, or the vector length if all elements are smaller. The algorithm assumes sorted values.
+The [lower-bound search](examples/lower_bound.py) takes a sorted vector and a target. It returns the first zero-based position holding at least the target, or the vector length if all elements are smaller. The [worked graph](IR.md#6-worked-lowering-records) explains each instruction.
 
 Start with **[1, 3, 5, 7, 9]** and target **1**. Close the terminal and keep the Excel formula bar in frame. Make the following edits in order, leaving Excel open.
 
@@ -16,7 +16,7 @@ Start with **[1, 3, 5, 7, 9]** and target **1**. Close the terminal and keep the
 | Clear the target | INPUT_ERROR at step 0 | Blank result and no old active trace rows. |
 | Enter target 5 | 2 at step 11 | Midpoints 2 and 1. The previous longer tail disappears. |
 
-Use a distinct input fill plus text labels. Keep zero visible. Leave results empty after a fault or timeout. Show changes as readable values so the walkthrough works without color.
+On **Run**, edit the target in **C15**. The sample opens with **C18** set to step 4. Point out the index, actual element and comparison in **F22:J24**. Enter 5 in **C18** for the write, then clear C18 to follow the final step. The last two vector elements are **C13:C14**.
 
 ## Shot list
 
@@ -33,11 +33,11 @@ Keep each edit and its recalculation in one continuous shot. Show verified engin
 
 ## Regression fixtures
 
-The deliberately broken variant is a second input file for checking nontermination handling. The following comparison is a manual audit of two independent runs. No paired workbook or automatic divergence detector is needed for either milestone.
+The [deliberately broken variant](examples/stalled.py) exercises the step limit. Use the [bounded compilation command](README.md#find-a-missing-increment) and avoid calling the faulty Python function directly. The table below is a manual audit of two independent runs. A [regression test](tests/test_semantics.py) checks every row against the interpreter.
 
 ### The two programs, in words
 
-The function declaration is line 1. It takes the vector and target. Use the following layout so source locations stay stable in the video. A different layout changes source line numbers, not these actions.
+The function declaration is line 1. It takes the vector and target. This table follows the source layout in both examples.
 
 | Line | Action | Next line |
 |---:|---|---|

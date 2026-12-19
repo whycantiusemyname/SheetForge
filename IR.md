@@ -1,8 +1,8 @@
-# SheetForge IR · competition draft 1
+# SheetForge IR · version 1
 
 **One source action advances time by one row.** Arithmetic stays inside the action. The complete old state remains available until every proposed update succeeds.
 
-This is the proposed semantic contract for M1 and M2. It defines the records an implementation must produce and the observations a test can check. There is no executable implementation in this draft.
+This contract covers M1 and M2. The [records](sheetforge/ir.py), [verifier](sheetforge/verify.py), [reference interpreter](sheetforge/runtime.py) and [Excel formula planner](sheetforge/grid.py) implement it. The tables below use logical IDs. The implementation uses one-based positions in ordered tuples for parameter, vector, slot and temporary IDs. A slot's assignment bit is represented by a separate column in Excel and by the absence of a value in the interpreter.
 
 ## 1. What the representation buys us
 
@@ -133,7 +133,7 @@ At node 7 the verifier cannot assume that middle was assigned. The structural an
 
 With **[1, 3, 5, 7, 9]** and target **8**, the node IDs are **1, 2, 3, 4, 5, 2, 3, 4, 6, 2, 3, 4, 5, 2, 7**. The comparison visits indices 2, 4 and 3 in that order. The answer is 4. On the same file changing the last two elements to 8 and 8 must change the answer to 3. Changing the target to 10 must then yield 5, a legal insertion position that must never be used to read the vector.
 
-For a negative control, replace the calculation and write at node 5 with a direct write of middle to left. The first different outgoing value appears at step 5. At a budget of 21 the faulty variant has executed node 5 and scheduled node 2. Use this as a separate compiler fixture. No program comparison feature is required.
+The [negative control](examples/stalled.py) replaces the calculation and write at node 5 with a direct write of middle to left. The first different outgoing value appears at step 5. At a budget of 21 the faulty variant has executed node 5 and scheduled node 2. [The trace audit](DEMO.md#trace-audit-for-target-8) records both histories.
 
 ### One record from source to spreadsheet
 
@@ -168,6 +168,7 @@ The first and last visits read the same element at the same step. The edited tar
 | Transition selection | Select the active node's final fault and successor, including any branch choice. Update a slot only if the selected write succeeds. Select the writer separately from its value so zero is a valid write. |
 | Terminal summary | Apply the priority in §5. Carry forward the last real event after termination. Never infer status from the presence or truth of a result. |
 | Trace projection | Present the executed node, source location, state after the action, branch choice and optional result or error. Suppress unassigned values and inactive tail rows. |
+| Step inspector | Read the preceding row for slot operands and the selected row for operation outputs. Stop at the first failing expression. A bad selection never changes the run. |
 
 **Two protections for every partial operation.** First make the primitive safe on every physically computed cell. Then report the real error only if the node is active and no earlier operation failed. Excel is free to evaluate helpers belonging to a path the example input never takes.
 
@@ -195,4 +196,4 @@ The first and last visits read the same element at the same step. The edited tar
 | Stale state | In one file alternate a long run, a blank input, a short run and a legitimate zero result | Fresh status, trace length and visible result on every edit. |
 | Bad IR | Unknown slot, forward temporary, duplicate write, bad target, wrong predicate type, stale version | Both consumers refuse the graph before calculation or output. |
 
-The relation to check is per step. Starting with equal validated inputs, the one active node sees the same old slots. Ordered safe operations must produce the same typed values or the same first fault. The end action must then yield the same state and next node. This is an induction argument for how the two evaluators should agree, subject to the arithmetic and spreadsheet assumptions. It is not evidence that an untested implementation already does. Hand traces and independent trusted Python answers also check the graph both evaluators share.
+The relation to check is per step. Starting with equal validated inputs, the one active node sees the same old slots. Ordered safe operations must produce the same typed values or the same first fault. The end action must then yield the same state and next node. This induction argument relies on the arithmetic and spreadsheet assumptions above. [Independent Python line traces](tests/python_trace.py) also check the front end shared by both evaluators. See the [measured results](VALIDATION.md) for coverage and limits.
