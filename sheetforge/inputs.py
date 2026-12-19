@@ -6,20 +6,20 @@ from pathlib import Path
 from .ir import MAX_BYTES, MAX_INT, MAX_VECTOR, ForgeError, Parameter, integer
 
 
-def read_text(path: Path) -> str:
+def read_text(path: Path, *, limit: int = MAX_BYTES) -> str:
     if not path.is_file():
         raise ForgeError(f"Expected a regular input file at {path}.")
     with path.open("rb") as stream:
-        data = stream.read(MAX_BYTES + 1)
-    if len(data) > MAX_BYTES:
-        raise ForgeError(f"{path.name} exceeds {MAX_BYTES} bytes. Reduce the input.")
+        data = stream.read(limit + 1)
+    if len(data) > limit:
+        raise ForgeError(f"{path.name} exceeds {limit} bytes. Reduce the input.")
     try:
         return data.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
         raise ForgeError(f"{path.name} must use UTF-8. Invalid byte at {exc.start}.") from exc
 
 
-def parse_inputs(text: str) -> dict:
+def parse_inputs(text: str, *, limit: int = MAX_BYTES) -> dict:
     def unique(pairs):
         result = {}
         for name, value in pairs:
@@ -31,8 +31,8 @@ def parse_inputs(text: str) -> dict:
     def invalid(token):
         raise ForgeError(f"Expected an integer, got {token[:32]!r}.")
 
-    if len(text.encode("utf-8")) > MAX_BYTES:
-        raise ForgeError(f"JSON exceeds {MAX_BYTES} bytes.")
+    if len(text.encode("utf-8")) > limit:
+        raise ForgeError(f"JSON exceeds {limit} bytes.")
     try:
         values = json.loads(
             text, object_pairs_hook=unique, parse_float=invalid, parse_constant=invalid
@@ -40,9 +40,7 @@ def parse_inputs(text: str) -> dict:
     except ForgeError:
         raise
     except (ValueError, RecursionError) as exc:
-        raise ForgeError(
-            "Malformed JSON. Use one flat object of integers or integer arrays."
-        ) from exc
+        raise ForgeError("Malformed JSON. Use one object keyed by input name.") from exc
     if type(values) is not dict:
         raise ForgeError("Supply a JSON object keyed by parameter name.")
     return values

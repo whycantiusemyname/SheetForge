@@ -21,7 +21,11 @@ from .xlsx import MAIN
 def _initial(grid, values):
     if type(values) is not dict or values.keys() != {r.port.name for r in grid.inputs}:
         raise ForgeError("Supply the declared input names exactly once.")
-    return {r.port.name: bind(r.port.type, values[r.port.name], r.port.name) for r in grid.inputs}
+    bound = {r.port.name: bind(r.port.type, values[r.port.name], r.port.name) for r in grid.inputs}
+    for name, value in bound.items():
+        if isinstance(value, str) and any(not 32 <= ord(c) <= 126 for c in value):
+            raise ForgeError(f"Initial Excel text {name} must be printable ASCII.")
+    return bound
 
 
 def _formulas(grid):

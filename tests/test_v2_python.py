@@ -221,3 +221,19 @@ class PythonFrontEnd(unittest.TestCase):
             self.assertEqual(failure.status, "ASSERTION_FAILED")
             self.assertEqual(failure.fault.function, "codewords")
         self.assertEqual(qr.run({"message": "a" * 18}).status, "INPUT_ERROR")
+
+    def test_trace_budget_never_exposes_orphaned_child_events(self):
+        from unittest.mock import patch
+
+        compiled = machine("""
+        def caller(n: int):
+            k = inc(n)
+            return [k] * 10
+        def inc(n: int):
+            return n+1
+        """)
+        with patch("sheetforge.v2.runtime.MAX_TRACE_UNITS", 5):
+            result = compiled.run(dict(n=1), trace=3)
+        self.assertEqual(result.status, "RETURNED")
+        self.assertTrue(result.trace_truncated)
+        self.assertEqual(result.events, ())

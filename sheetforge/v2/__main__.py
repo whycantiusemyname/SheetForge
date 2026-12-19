@@ -6,10 +6,10 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
-from ..inputs import parse_inputs, read_text
+from ..inputs import read_text
 from ..ir import ForgeError
 from ..worker import compile_text
-from .codec import dumps, load
+from .codec import dumps, load, load_json
 from .layout import BudgetExceeded, Unsupported
 from .legacy import lift
 from .plan import plan
@@ -126,7 +126,7 @@ def main(argv=None):
             )
             return 0
         if values is None:
-            values = parse_inputs(read_text(path))
+            values = load_json(path)
         if args.output:
             try:
                 from .book import export

@@ -107,6 +107,12 @@ class Machine:
             outputs = {}
             status = exc.code
         history = tuple(sorted(state.history, key=lambda event: event.step))
+        # Calls finish after their children. If a large caller would exceed the
+        # trace budget, do not publish later events without their parent.
+        for count, event in enumerate(history):
+            if event.step != count + 1:
+                history = history[:count]
+                break
         return Run(
             status,
             outputs,

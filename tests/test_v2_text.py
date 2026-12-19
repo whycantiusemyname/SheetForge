@@ -124,3 +124,18 @@ class TextForm(unittest.TestCase):
         code, out, err = invoke(EXAMPLES / "gcd.py", "--legacy")
         self.assertEqual(code, 0, err)
         self.assertEqual(json.loads(out)["outputs"], {"result": 21})
+
+    def test_larger_v2_json_roundtrip_and_legacy_limit(self):
+        from sheetforge.inputs import read_text
+        from sheetforge.v2.codec import load_json
+
+        with TemporaryDirectory(dir=EXAMPLES.parent, prefix="sheetforge-check-") as tmp:
+            path = Path(tmp) / "long.json"
+            payload = {"items": [9_999_999] * 65_536}
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaises(ForgeError):
+                read_text(path)
+            self.assertEqual(load_json(path), payload)
+            path.write_text('{"x":1,"x":2}', encoding="utf-8")
+            with self.assertRaises(ForgeError):
+                load_json(path)

@@ -3,10 +3,9 @@
 from math import prod
 from pathlib import Path
 
-from ..inputs import parse_inputs, read_text
 from ..ir import ForgeError
 from .builder import Builder, Ref, literal
-from .codec import parse_type
+from .codec import load_json, parse_type
 from .formulas import MAX_CELLS, a1, address, area, parse
 from .model import BOOL, INT, Module, Port, Return
 from .verify import MAX_ARGUMENTS, MAX_PORTS, verify
@@ -225,7 +224,7 @@ def compile_sheet(spec: dict, *, cells: dict | None = None) -> Module:
 
 
 def load_sheet(path: Path, workbook: Path | None = None) -> Module:
-    spec = parse_inputs(read_text(path))
+    spec = load_json(path)
     if workbook is None:
         return compile_sheet(spec)
     from .xlsx import read_cells

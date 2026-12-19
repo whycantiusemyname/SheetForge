@@ -1,6 +1,7 @@
 """Read formulas from one worksheet without opening Excel or trusting cached values."""
 
 import posixpath
+import zlib
 from pathlib import Path
 from xml.etree import ElementTree as ET
 from zipfile import BadZipFile, ZipFile
@@ -60,6 +61,7 @@ def read_cells(path: Path, name: str, inputs: set[str]):
             sheet = _xml(archive, _sheet_path(archive, name))
     except (
         BadZipFile,
+        zlib.error,
         KeyError,
         ET.ParseError,
         UnicodeError,

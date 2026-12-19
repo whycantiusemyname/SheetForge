@@ -45,7 +45,9 @@ def check(count):
         app.CalculateFullRebuild()
         for index, message in enumerate(sample_set(count), 1):
             start = perf_counter()
-            page.Range("C8").Value2 = message
+            # Excel consumes a leading apostrophe as its text-entry prefix.
+            # Escape that prefix only, then compare the actual stored string.
+            page.Range("C8").Value2 = "'" + message if message.startswith("'") else message
             status = page.Range("C4").Value2
             edit_ms.append((perf_counter() - start) * 1000)
             require(page.Range("C8").Value2 == message, f"Input changed at {index}")

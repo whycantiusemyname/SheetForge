@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+from ..inputs import parse_inputs, read_text
 from ..ir import ForgeError
 from .model import Block, Branch, Const, Edge, Function, Instruction, Module, Port, Return, Type
 from .verify import MAX_ARGUMENTS, MAX_BLOCKS, MAX_FUNCTIONS, MAX_INSTRUCTIONS, verify
@@ -10,6 +11,11 @@ from .verify import MAX_ARGUMENTS, MAX_BLOCKS, MAX_FUNCTIONS, MAX_INSTRUCTIONS, 
 MAX_IR_BYTES = 4 * 1024 * 1024
 _DELIMITERS = frozenset('()[],:<>@=#"')
 _DECODER = json.JSONDecoder()
+
+
+def load_json(path: Path) -> dict:
+    """Allow a full v2 array while leaving Python source and legacy limits alone."""
+    return parse_inputs(read_text(path, limit=MAX_IR_BYTES), limit=MAX_IR_BYTES)
 
 
 def _format_arg(ref):
