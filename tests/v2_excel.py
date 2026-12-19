@@ -65,3 +65,121 @@ def check_import(app):
     finally:
         book.Close(False)
     return {"runs": sum(details.values()), "by_program": details}
+
+
+def _check_exported(app, root, name, module, edits):
+    from sheetforge.v2.book import export
+    from sheetforge.v2.layout import elements
+    from sheetforge.v2.types import bind
+
+    from .excel import open_book
+
+    path = root / ("v2_" + name + ".xlsx")
+    machine = Machine(module)
+    grid = export(module, edits[0], path)
+    steps = failures = 0
+    with open_book(app, path) as book:
+        page = book.Worksheets("Run")
+        for i, data in enumerate(edits):
+            if i:
+                for region in grid.inputs:
+                    page.Range(region.span).Value2 = _matrix(data[region.port.name])
+            result = machine.run(data)
+            steps += result.steps
+            failures += result.status != "RETURNED"
+            actual = page.Range("C4").Value2
+            if actual != result.status:
+                raise AssertionError((name, i, data, actual, result.status))
+            for region in grid.outputs:
+                p = region.port
+                if result.status == "RETURNED":
+                    expected = elements(bind(p.type, result.outputs[p.name], p.name))
+                else:
+                    expected = ("",) * p.type.size
+                raw = page.Range(region.span).Value2
+                row = tuple(v for line in raw for v in line) if isinstance(raw, tuple) else (raw,)
+                if row != expected or any(
+                    type(x) is bool and type(y) is not bool
+                    for x, y in zip(expected, row, strict=True)
+                ):
+                    raise AssertionError((name, i, data, p.name, row, expected))
+        for tab in ("Run", "Calc"):
+            sheet = book.Worksheets(tab)
+            area = sheet.UsedRange.Address
+            if sheet.Evaluate(f"SUMPRODUCT(--ISERROR({area}))") != 0:
+                raise AssertionError(f"Unexpected native Excel error on {name} {tab}.")
+    return {
+        "program": name,
+        "runs": len(edits),
+        "fault_cases": failures,
+        "reference_steps": steps,
+        "formulas": grid.count,
+    }
+
+
+def check_export(app, root):
+    from sheetforge.v2.codec import load
+    from sheetforge.v2.sheet import load_sheet
+
+    batches = list(sample_values(seed=11003, count=32))
+    details = []
+    for name in ("balances", "guarded", "transpose", "histogram"):
+        values = [b[name] for b in batches]
+        if name == "balances":
+            values.extend(
+                [dict(opening=x, delta=[1, 0, -1]) for x in (9999999, 2.25, None, True, "x", 5)]
+            )
+        if name == "guarded":
+            values.extend([dict(x=-7, d=0), dict(x=7, d=-3), dict(x=9, d=2)])
+        for kind, module in (
+            ("python", compile_python((SAMPLES / f"{name}.py").read_text("utf-8"))),
+            ("sheet", load_sheet(SAMPLES / f"{name}.sheet.json")),
+            ("ir", load(SAMPLES / f"{name}.sfir")),
+        ):
+            edits = list(values)
+            if name == "histogram" and kind != "sheet":
+                edits.extend([dict(items=[0, x, 1, 2]) for x in (-1, 3, -4, 1)])
+            details.append(_check_exported(app, root, name + "_" + kind, module, edits))
+    for name, source, edits in [
+        (
+            "matrix",
+            """def f(x: int, y: int, v: int):
+    a = [[1,2,3],[4,5,6]]
+    a[y][x] += v
+    return a, a[y][x]
+""",
+            [dict(x=x, y=y, v=80) for x in (0, 2, -1, 3) for y in (0, -1, 2)],
+        ),
+        (
+            "bits",
+            """def bits(x: int, n: int):
+    return x << n, x >> n, x ^ 172, x & 15, x | 7
+""",
+            [dict(x=x, n=n) for x in (0, 7, 251, -1) for n in (0, 4, 22, 32)],
+        ),
+        (
+            "guards",
+            """def guards(x: int, y: int):
+    if y == 0:
+        return 7
+    assert x >= 0
+    return x // y + x % y
+""",
+            [dict(x=x, y=y) for x in (7, -5, 0, 9999999) for y in (0, 1, -5, 3)],
+        ),
+        (
+            "literal_fault",
+            """def branch(flag: bool):
+    return 123 if flag else 1 // 0
+""",
+            [dict(flag=x) for x in (True, False, True)],
+        ),
+    ]:
+        details.append(_check_exported(app, root, name, compile_python(source), edits))
+    return {
+        "workbooks": len(details),
+        "runs": sum(x["runs"] for x in details),
+        "fault_cases": sum(x["fault_cases"] for x in details),
+        "reference_steps": sum(x["reference_steps"] for x in details),
+        "files": details,
+    }

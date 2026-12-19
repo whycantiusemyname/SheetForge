@@ -10,7 +10,9 @@ from ..inputs import parse_inputs, read_text
 from ..ir import ForgeError
 from ..worker import compile_text
 from .codec import dumps, load
+from .layout import BudgetExceeded, Unsupported
 from .legacy import lift
+from .plan import plan
 from .python import compile_python
 from .runtime import DEFAULT_STEPS, DEFAULT_WORK, Machine
 from .sheet import load_sheet
@@ -68,6 +70,13 @@ def main(argv=None):
         help="Read formulas for a .sheet.json map from this .xlsx instead of inline cells",
     )
     mode = parser.add_mutually_exclusive_group()
+    parser.add_argument(
+        "--bitmap", metavar="RESULT", help="Display a matrix as black and white cells"
+    )
+    mode.add_argument(
+        "--plan", action="store_true", help="Check the static Excel layout and print its cost"
+    )
+    mode.add_argument("-o", "--output", type=Path, help="Write a new native .xlsx workbook")
     mode.add_argument("--ir", action="store_true", help="Print canonical v2 text without running")
     mode.add_argument("--check", action="store_true", help="Verify the program without running")
     parser.add_argument(
@@ -78,8 +87,10 @@ def main(argv=None):
     )
     parser.add_argument("--trace", type=int, default=0, help="Maximum recorded block visits")
     args = parser.parse_args(argv)
-    if args.trace and (args.ir or args.check):
+    if args.trace and (args.ir or args.check or args.plan or args.output):
         parser.error("--trace needs execution")
+    if args.bitmap is not None and not (args.output or args.plan):
+        parser.error("--bitmap requires --plan or --output")
     is_sheet = args.source.name.lower().endswith(".sheet.json")
     if args.workbook and (not is_sheet or args.legacy):
         parser.error("--workbook requires a .sheet.json region map")
@@ -107,11 +118,32 @@ def main(argv=None):
                 f"{sum(len(f.blocks) for f in mod.functions)} block(s)."
             )
             return 0
+        if args.plan:
+            grid = plan(mod, bitmap=args.bitmap)
+            print(
+                f"{grid.name} fits static Excel with {grid.count} formulas, "
+                f"{len(grid.rows)} calculation rows, {grid.visits} expanded block visits."
+            )
+            return 0
         if values is None:
             values = parse_inputs(read_text(path))
+        if args.output:
+            try:
+                from .book import export
+            except ModuleNotFoundError as exc:
+                if exc.name != "xlsxwriter":
+                    raise
+                raise ForgeError("Install the pinned XlsxWriter package for .xlsx output.") from exc
+            grid = export(mod, values, args.output, bitmap=args.bitmap)
+            print(f"Created {args.output} with {grid.count} formulas.")
+            return 0
         result = Machine(mod).run(values, steps=args.steps, work=args.work, trace=args.trace)
         print(json.dumps(report(result), ensure_ascii=True, indent=2))
         return 0 if result.status == "RETURNED" else 1
+    except (Unsupported, BudgetExceeded) as exc:
+        reason = "UNSUPPORTED" if isinstance(exc, Unsupported) else "LAYOUT_BUDGET"
+        print(f"sheetforge.v2: {reason} {exc}", file=sys.stderr)
+        return 2
     except (ForgeError, OSError, UnicodeError) as exc:
         print(f"sheetforge.v2: {exc}", file=sys.stderr)
         return 2

@@ -15,10 +15,23 @@ from zipfile import ZipFile
 
 _NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 _TOKENS = re.compile(
-    r'"[^"]*"|(?:(?:Run|Trace|Source)!)?[A-Z]+\d+(?::[A-Z]+\d+)?|'
+    r'"[^"]*"|(?:(?:Run|Trace|Source|Details|Calc)!)?[A-Z]+\d+(?::[A-Z]+\d+)?|'
     r"[A-Z]+|\d+|<=|>=|<>|."
 )
-_RANK = {"=": 1, "<>": 1, "<": 1, ">": 1, "<=": 1, ">=": 1, "&": 2, "+": 3, "-": 3, "*": 4, "/": 4}
+_RANK = {
+    "=": 1,
+    "<>": 1,
+    "<": 1,
+    ">": 1,
+    "<=": 1,
+    ">=": 1,
+    "&": 2,
+    "+": 3,
+    "-": 3,
+    "*": 4,
+    "/": 4,
+    "^": 5,
+}
 _BINARY = {
     "=": operator.eq,
     "<>": operator.ne,
@@ -30,13 +43,14 @@ _BINARY = {
     "-": operator.sub,
     "*": operator.mul,
     "/": Fraction,
+    "^": operator.pow,
     "&": lambda a, b: str(a) + str(b),
 }
 
 
 def parse(body):
     """Precedence climbing over the small, closed formula vocabulary."""
-    tokens = _TOKENS.findall(body.replace("$", "")) + [None]
+    tokens = _TOKENS.findall(body.replace("$", "").replace("_xlfn.", "")) + [None]
     pos = 0
 
     def take(expected=None):
@@ -59,6 +73,9 @@ def parse(body):
         elif word.isdecimal():
             left = int(word)
         elif word in ("TRUE", "FALSE"):
+            if tokens[pos] == "(":
+                take("(")
+                take(")")
             left = word == "TRUE"
         elif word[-1].isdigit():
             tab, _, address = word.rpartition("!")
@@ -90,7 +107,8 @@ class Probe:
             strings = [
                 "".join(s.itertext()) for s in ET.fromstring(book.read("xl/sharedStrings.xml"))
             ]
-            for i, name in enumerate(("Run", "Trace", "Source"), 1):
+            tabs = ET.fromstring(book.read("xl/workbook.xml")).iter(_NS + "sheet")
+            for i, name in enumerate((t.get("name") for t in tabs), 1):
                 root = ET.fromstring(book.read(f"xl/worksheets/sheet{i}.xml"))
                 for cell in root.iter(_NS + "c"):
                     key = (name, cell.get("r"))
@@ -100,7 +118,11 @@ class Probe:
                         self.formulas[key] = parse(formula)
                     elif raw is not None:
                         self.constants[key] = (
-                            strings[int(raw)] if cell.get("t") == "s" else int(raw)
+                            strings[int(raw)]
+                            if cell.get("t") == "s"
+                            else raw == "1"
+                            if cell.get("t") == "b"
+                            else int(raw)
                         )
 
     def calculate(self, edits):
@@ -109,7 +131,7 @@ class Probe:
         self.pending = set()
         # Evaluation begins on the first trace row so long runs use constant
         # stack depth. Later summaries resolve the already calculated rows.
-        for tab in ("Trace", "Run", "Source"):
+        for tab in ("Trace", "Calc", "Details", "Run", "Source"):
             for key in self.formulas:
                 if key[0] == tab:
                     self.get(*key)
@@ -138,6 +160,16 @@ class Probe:
         if name == "IF":
             choose = 1 if self._evaluate(tab, children[0]) else 2
             return self._evaluate(tab, children[choose])
+        if name == "IFERROR":
+            try:
+                return self._evaluate(tab, children[0])
+            except (TypeError, ValueError, ArithmeticError):
+                return self._evaluate(tab, children[1])
+        if name == "CHOOSE":
+            index = self._evaluate(tab, children[0])
+            if not 1 <= index < len(children):
+                raise AssertionError("Invalid CHOOSE index")
+            return self._evaluate(tab, children[index])
         if name in ("INDEX", "COUNTIF"):
             (_, sheet, area), arg = children
             match = re.fullmatch(r"([A-Z]+)(\d+):\1(\d+)", area)
@@ -163,6 +195,23 @@ class Probe:
             return type(args[0]) in (int, float, Fraction)
         if name == "ISBLANK":
             return args[0] is None
+        if name == "ISLOGICAL":
+            return type(args[0]) is bool
+        if name == "ISTEXT":
+            return type(args[0]) is str
+        if name == "EXACT":
+            return args[0] == args[1]
+        if name == "UNICODE":
+            return ord(args[0][0])
+        if name == "MID":
+            return args[0][args[1] - 1 : args[1] - 1 + args[2]]
+        if name in ("BITAND", "BITOR", "BITXOR", "MOD"):
+            return {
+                "BITAND": operator.and_,
+                "BITOR": operator.or_,
+                "BITXOR": operator.xor,
+                "MOD": operator.mod,
+            }[name](*args)
         if name == "MAX":
             return max(x for x in args if isinstance(x, (int, float, Fraction)))
         if name == "MIN":
@@ -178,7 +227,7 @@ class Probe:
         if name == "INT":
             return math.floor(args[0])
         if name == "LEN":
-            return len(args[0])
+            return len(args[0]) if args[0] is not None else 0
         if name == "LEFT":
             return args[0][: args[1]]
         raise AssertionError(f"Unrecognized function {name}")

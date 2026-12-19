@@ -1,6 +1,7 @@
 """Publish a fully audited workbook without clobbering an existing file."""
 
 import os
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -28,6 +29,15 @@ def export(
     if invalid is not None:
         raise ForgeError(f"Input {invalid} does not match the compiled schema.")
     validate_layout(grid)
+    with publish_new(destination) as sibling:
+        write_book(sibling, grid, values, inspect_step=inspect_step)
+        audit_xlsx(sibling, grid)
+    return grid
+
+
+@contextmanager
+def publish_new(destination: Path):
+    """Publish only after the writer and audit both finish successfully."""
     destination = Path(destination)
     if destination.suffix.lower() != ".xlsx":
         raise ForgeError("Choose an output path ending in .xlsx.")
@@ -41,8 +51,7 @@ def export(
     ) as temp:
         sibling = Path(temp.name)
     try:
-        write_book(sibling, grid, values, inspect_step=inspect_step)
-        audit_xlsx(sibling, grid)
+        yield sibling
         # Both operations fail if another process has won the race to this name.
         if os.name == "nt":
             os.rename(sibling, destination)
@@ -52,4 +61,3 @@ def export(
         raise ForgeError(f"{destination} already exists. Choose a new output name.") from exc
     finally:
         sibling.unlink(missing_ok=True)
-    return grid

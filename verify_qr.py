@@ -14,7 +14,6 @@ from itertools import groupby
 from pathlib import Path
 
 import zxingcpp
-from qrcodegen import QrCode, QrSegment
 
 from examples.v2.qr_v1 import qr_v1
 from sheetforge.v2 import Machine, compile_python
@@ -77,6 +76,8 @@ def sample_set(count):
 
 
 def reference(payload, mask):
+    from qrcodegen import QrCode, QrSegment
+
     code = QrCode.encode_segments(
         [QrSegment.make_bytes(payload)],
         QrCode.Ecc.LOW,
