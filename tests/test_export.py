@@ -15,7 +15,8 @@ from sheetforge.export import export
 from sheetforge.frontend import compile_source
 from sheetforge.grid import INITIAL, MAX_FORMULAS, MAX_WIDTH, plan
 from sheetforge.ir import ForgeError
-from tests.support import EXAMPLES, example
+from sheetforge.worker import compile_text
+from tests.support import DEMO, EXAMPLES, example
 
 N = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 
@@ -198,6 +199,16 @@ class WorkbookTests(unittest.TestCase):
             value = root.find(f".//{N}c[@r='C{grid.inspector}']/{N}v")
             self.assertEqual(value.text, "4")
 
+    def test_bundled_demo_is_a_fresh_build(self):
+        graph, inputs = example("lower_bound")
+        grid = export(graph, inputs, self.target, inspect_step=4)
+        audit_xlsx(DEMO, grid)
+        # Compare uncompressed content to avoid depending on the zlib version.
+        with ZipFile(DEMO) as demo, ZipFile(self.target) as fresh:
+            self.assertEqual(set(demo.namelist()), set(fresh.namelist()))
+            for name in fresh.namelist():
+                self.assertEqual(demo.read(name), fresh.read(name), name)
+
     def test_cli_sidecar_and_machine_readable_trace(self):
         stdout, stderr = io.StringIO(), io.StringIO()
         args = [str(EXAMPLES / "gcd.py"), "-o", str(self.target), "--trace", "--steps", "8"]
@@ -220,3 +231,35 @@ class WorkbookTests(unittest.TestCase):
                 code = main([str(EXAMPLES / "gcd.py"), "--ir", *args])
             self.assertEqual(code, 2)
             self.assertNotIn("Traceback", stderr.getvalue())
+
+    def test_cli_never_imports_source(self):
+        marker = self.folder / "file-that-must-not-exist"
+        source = self.folder / "untrusted.py"
+        source.write_text(
+            f"open({str(marker)!r}, 'w').close()\ndef f(x): return 0\n", encoding="utf-8"
+        )
+        source.with_suffix(".json").write_text('{"x": 0}', encoding="utf-8")
+        stderr = io.StringIO()
+        with redirect_stderr(stderr):
+            code = main([str(source), "-o", str(self.target)])
+        self.assertEqual(code, 2)
+        self.assertFalse(marker.exists())
+        self.assertFalse(self.target.exists())
+        self.assertIn("exactly one ordinary function", stderr.getvalue())
+
+    def test_worker_errors_cross_the_process_boundary(self):
+        with self.assertRaisesRegex(ForgeError, "Duplicate input"):
+            compile_text("def f(x): return x", '{"x":1,"x":2}')
+        with self.assertRaisesRegex(ForgeError, "2:12"):
+            compile_text("def f(x):\n    return sum(x)", '{"x":[3]}')
+
+    def test_cli_fails_before_writing_a_malformed_file(self):
+        source = self.folder / "deep.py"
+        source.write_text("def f(): return " + "(" * 500 + "0" + ")" * 500, encoding="utf-8")
+        source.with_suffix(".json").write_text("{}", encoding="utf-8")
+        stderr = io.StringIO()
+        with redirect_stderr(stderr):
+            self.assertEqual(main([str(source), "-o", str(self.target)]), 2)
+        self.assertIn("levels of delimiters", stderr.getvalue())
+        self.assertFalse(self.target.exists())
+        self.assertNotIn("Traceback", stderr.getvalue())

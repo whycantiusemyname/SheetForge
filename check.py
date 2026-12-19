@@ -8,6 +8,7 @@
 """One command for portable verification plus any installed native engines."""
 
 import argparse
+import hashlib
 import json
 import platform
 import sys
@@ -21,6 +22,20 @@ from tests.cases import cases
 from tests.generated import SEED
 
 ROOT = Path(__file__).resolve().parent
+
+
+def source_fingerprint():
+    """Match a report to tested files across archives and line-ending settings."""
+    digest = hashlib.sha256()
+    files = [ROOT / "check.py", ROOT / "requirements.txt"]
+    for folder in ("sheetforge", "tests", "examples"):
+        files.extend((ROOT / folder).glob("*.py"))
+    files.extend((ROOT / "examples").glob("*.json"))
+    for path in sorted(files):
+        name = path.relative_to(ROOT).as_posix().encode("utf-8")
+        content = path.read_bytes().replace(b"\r\n", b"\n")
+        digest.update(name + b"\0" + content + b"\0")
+    return digest.hexdigest()
 
 
 def excel_unavailable():
@@ -56,6 +71,8 @@ def main(argv=None):
         parser.error("--portable conflicts with required engines")
     if args.report and args.report.exists():
         parser.error("--report requires a new file name")
+    if args.report and (not args.report.parent.is_dir() or args.report.suffix.lower() != ".json"):
+        parser.error("--report expects a .json file inside an existing folder")
     try:
         import xlsxwriter
     except ImportError:
@@ -66,6 +83,7 @@ def main(argv=None):
 
     start = perf_counter()
     report = {
+        "source_sha256": source_fingerprint(),
         "python": platform.python_version(),
         "xlsxwriter": xlsxwriter.__version__,
         "seed": SEED,
@@ -110,9 +128,12 @@ def main(argv=None):
     report["passed"] = ok
     report["elapsed_s"] = round(perf_counter() - start, 2)
     if args.report:
-        with args.report.open("x", encoding="utf-8") as output:
-            json.dump(report, output, indent=2, ensure_ascii=False)
-            output.write("\n")
+        try:
+            with args.report.open("x", encoding="utf-8") as output:
+                json.dump(report, output, indent=2, ensure_ascii=False)
+                output.write("\n")
+        except OSError as exc:
+            parser.error(f"Could not save the report. {exc}")
     print(f"{'PASS' if ok else 'FAIL'} in {report['elapsed_s']} seconds", flush=True)
     return 0 if ok else 1
 

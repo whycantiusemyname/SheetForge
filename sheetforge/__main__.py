@@ -7,10 +7,10 @@ from dataclasses import asdict
 from pathlib import Path
 
 from .display import disassemble
-from .frontend import compile_source
-from .inputs import parse_inputs, read_text
+from .inputs import read_text
 from .ir import DEFAULT_STEPS, ForgeError, check_budget
 from .runtime import run
+from .worker import compile_text
 
 
 def main(argv=None):
@@ -48,9 +48,10 @@ def main(argv=None):
         parser.error("--inspect-step requires an output workbook.")
     try:
         check_budget(args.steps)
+        if not args.source.name:
+            raise ForgeError("Choose a source file, not a directory.")
         inputs = args.inputs if args.inputs is not None else args.source.with_suffix(".json")
-        values = parse_inputs(read_text(inputs))
-        program = compile_source(read_text(args.source), values)
+        program, values = compile_text(read_text(args.source), read_text(inputs))
         if args.output:
             try:
                 from .export import export

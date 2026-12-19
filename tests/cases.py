@@ -122,7 +122,7 @@ def cases(extended=False):
     )
     if extended:
         # Choose cases by behavior as well as by size. These expressions include
-        # nested faults, a stale value after an edit and mixed-sign arithmetic.
+        # multiple possible faults and mixed-sign arithmetic.
         ids = {4, 15, 32, 40, 49, 62, 66, 79, 89, 95, 113, 184}
         for i, tree in enumerate(expressions(200)):
             if i in ids:

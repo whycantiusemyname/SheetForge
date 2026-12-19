@@ -7,6 +7,8 @@ from .ir import MAX_BYTES, MAX_INT, MAX_VECTOR, ForgeError, Parameter, integer
 
 
 def read_text(path: Path) -> str:
+    if not path.is_file():
+        raise ForgeError(f"Expected a regular input file at {path}.")
     with path.open("rb") as stream:
         data = stream.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:

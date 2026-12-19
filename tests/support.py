@@ -4,6 +4,7 @@ from sheetforge.frontend import compile_source
 from sheetforge.inputs import parse_inputs
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+DEMO = EXAMPLES.parent / "outputs" / "winter26-precision" / "SheetForge.xlsx"
 
 
 def example(name):

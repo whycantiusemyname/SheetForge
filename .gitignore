@@ -3,8 +3,11 @@ __pycache__/
 .venv/
 .work/
 sheetforge-check-*/
-outputs/
+outputs/*
+!outputs/winter26-precision/
+outputs/winter26-precision/*
 *.xlsx
+!outputs/winter26-precision/SheetForge.xlsx
 *.pdf
 *.egg-info/
 .coverage

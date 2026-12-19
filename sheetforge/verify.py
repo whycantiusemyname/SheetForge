@@ -94,7 +94,11 @@ def verify(program: Program) -> None:
         program.slots[: len(program.scalars)] == tuple(Slot(p.name, INT) for p in program.scalars),
         "Scalar parameters must own the first slots.",
     )
-    require(len(program.source.encode("utf-8")) <= MAX_BYTES, "Oversized source.")
+    try:
+        size = len(program.source.encode("utf-8"))
+    except UnicodeEncodeError as exc:
+        raise ForgeError("Invalid IR. Source must be valid UTF-8.") from exc
+    require(size <= MAX_BYTES, "Oversized source.")
     lines = [line.encode("utf-8") for line in program.source.split("\n")]
 
     def check_span(span):
