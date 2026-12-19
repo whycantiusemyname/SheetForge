@@ -31,6 +31,7 @@ def source_fingerprint():
     for folder in ("sheetforge", "tests", "examples"):
         files.extend((ROOT / folder).rglob("*.py"))
     files.extend((ROOT / "examples").rglob("*.json"))
+    files.extend((ROOT / "examples").rglob("*.sfir"))
     for path in sorted(files):
         name = path.relative_to(ROOT).as_posix().encode("utf-8")
         content = path.read_bytes().replace(b"\r\n", b"\n")

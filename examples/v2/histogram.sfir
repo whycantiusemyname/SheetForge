@@ -1,0 +1,28 @@
+module 2 histogram
+
+func histogram(items: Int[4]) -> (bins: Int[3], maximum: Int)
+  entry init()
+  block init()
+    let zeros: Int[3] = fill(0)
+    jump test(0, zeros, 0)
+  block test(i: Int, bins: Int[3], peak: Int)
+    let more: Bool = lt(i, 4)
+    branch more, body(i, bins, peak), done(bins, peak)
+  block body(i: Int, bins: Int[3], peak: Int)
+    let item: Int = get(items, i)
+    let changed: Int[3], amount: Int = call bump(bins, item)
+    let best: Int = max(peak, amount)
+    let j: Int = add(i, 1)
+    jump test(j, changed, best)
+  block done(bins: Int[3], maximum: Int)
+    return (bins, maximum)
+end
+
+func bump(before: Int[3], key: Int) -> (after: Int[3], count: Int)
+  entry add_one()
+  block add_one()
+    let old: Int = get(before, key) @ "bins[key]"
+    let count: Int = add(old, 1)
+    let fresh: Int[3] = set(before, key, count)
+    return (fresh, count)
+end

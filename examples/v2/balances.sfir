@@ -1,0 +1,19 @@
+module 2 balances
+
+func balances(opening: Int, delta: Int[3]) -> (balances: Int[3], closing: Int)
+  entry init()
+  block init()
+    let empty: Int[3] = fill(0)
+    jump test(0, opening, empty)
+  block test(i: Int, running: Int, history: Int[3])
+    let more: Bool = lt(i, 3)
+    branch more, update(i, running, history), done(history, running)
+  block update(i: Int, running: Int, history: Int[3])
+    let change: Int = get(delta, i)
+    let next_balance: Int = add(running, change) @ "balance + change"
+    let updated: Int[3] = set(history, i, next_balance)
+    let next_index: Int = add(i, 1)
+    jump test(next_index, next_balance, updated)
+  block done(all_rows: Int[3], last: Int)
+    return (all_rows, last)
+end

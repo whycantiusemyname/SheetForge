@@ -1,0 +1,8 @@
+module 2 transpose
+
+func transpose(source: Int[2,3]) -> (transposed: Int[3,2], original: Int[2,3])
+  entry start()
+  block start()
+    let flipped: Int[3,2] = transpose(source)
+    return (flipped, source)
+end

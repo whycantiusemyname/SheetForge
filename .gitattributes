@@ -3,5 +3,6 @@
 *.json text eol=lf
 *.txt text eol=lf
 *.toml text eol=lf
+*.sfir text eol=lf
 *.xlsx binary
 *.png binary

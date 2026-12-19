@@ -1,0 +1,104 @@
+"""Read, inspect, and run v2 IR. Never execute supplied Python text."""
+
+import argparse
+import json
+import sys
+from dataclasses import asdict
+from pathlib import Path
+
+from ..inputs import parse_inputs, read_text
+from ..ir import ForgeError
+from ..worker import compile_text
+from .codec import dumps, load
+from .legacy import lift
+from .runtime import DEFAULT_STEPS, DEFAULT_WORK, Machine
+from .types import external
+
+
+def report(result):
+    history = []
+    for e in result.events:
+        history.append(
+            {
+                "step": e.step,
+                "function": e.function,
+                "block": e.block,
+                "depth": e.depth,
+                "origin": e.origin,
+                "incoming": list(map(external, e.incoming)),
+                "status": e.status,
+                "next": e.next_block,
+                "passed": list(map(external, e.passed)),
+                "decision": e.decision,
+            }
+        )
+    return {
+        "status": result.status,
+        "outputs": result.outputs,
+        "steps": result.steps,
+        "work": result.work,
+        "fault": asdict(result.fault) if result.fault else None,
+        "events": history,
+        "trace_truncated": result.trace_truncated,
+    }
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        prog="sheetforge.v2",
+        allow_abbrev=False,
+        description="Inspect a .sfir program or run it against typed JSON values.",
+    )
+    parser.add_argument(
+        "source", type=Path, help="A v2 .sfir file or v1 Python example with --legacy"
+    )
+    parser.add_argument(
+        "-i", "--inputs", type=Path, help="JSON data, default is the sibling .json file"
+    )
+    parser.add_argument(
+        "--legacy", action="store_true", help="Lower through the v1 Python front end"
+    )
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--ir", action="store_true", help="Print canonical v2 text without running")
+    mode.add_argument("--check", action="store_true", help="Verify the program without running")
+    parser.add_argument(
+        "--steps", type=int, default=DEFAULT_STEPS, help="Total block visits including calls"
+    )
+    parser.add_argument(
+        "--work", type=int, default=DEFAULT_WORK, help="Separate execution work budget"
+    )
+    parser.add_argument("--trace", type=int, default=0, help="Maximum recorded block visits")
+    args = parser.parse_args(argv)
+    if args.trace and (args.ir or args.check):
+        parser.error("--trace needs execution")
+    try:
+        if not args.source.is_file():
+            raise ForgeError("Choose a regular source file.")
+        path = args.inputs or args.source.with_suffix(".json")
+        values = None
+        if args.legacy:
+            graph, values = compile_text(read_text(args.source), read_text(path))
+            mod = lift(graph)
+        else:
+            mod = load(args.source)
+        if args.ir:
+            print(dumps(mod), end="")
+            return 0
+        if args.check:
+            print(
+                f"Valid v2 module {mod.entry} with {len(mod.functions)} function(s), "
+                f"{sum(len(f.blocks) for f in mod.functions)} block(s)."
+            )
+            return 0
+        if values is None:
+            values = parse_inputs(read_text(path))
+        result = Machine(mod).run(values, steps=args.steps, work=args.work, trace=args.trace)
+        print(json.dumps(report(result), ensure_ascii=True, indent=2))
+        return 0 if result.status == "RETURNED" else 1
+    except (ForgeError, OSError, UnicodeError) as exc:
+        print(f"sheetforge.v2: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

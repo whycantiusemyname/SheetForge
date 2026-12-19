@@ -1,0 +1,13 @@
+module 2 guarded
+
+func guarded(x: Int, d: Int) -> (result: Int)
+  entry test()
+  block test()
+    let zero: Bool = eq(d, 0)
+    branch zero, skip(), divide()
+  block skip()
+    return (0)
+  block divide()
+    let q: Int = fdiv(x, d)
+    return (q)
+end
