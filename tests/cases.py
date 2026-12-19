@@ -47,8 +47,8 @@ def cases(extended=False):
     yield Case("lower_bound", search, edits, 128)
     yield Case("search_exact", search, [changed], 15)
     yield Case("search_limit", search, [changed], 14)
-    broken = compile_source(search.source.replace("middle + 1", "middle"), changed)
-    yield Case("stalled", broken, [changed, data, changed], 21)
+    broken, stalled = example("stalled")
+    yield Case("stalled", broken, [stalled, data, stalled], 21)
 
     divide, initial = example("divide")
     yield Case(

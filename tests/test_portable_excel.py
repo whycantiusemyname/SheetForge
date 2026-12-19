@@ -1,6 +1,7 @@
 """Exercise serialized workbook formulas even on a host without Excel or Calc."""
 
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -105,6 +106,29 @@ class PortableFormulaTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, f"Trace!G{row}"):
             compare(probe, case, grid, case.inputs[0])
         self.assertEqual(probe.get("Run", "B6"), 21)
+
+    def test_python_detects_a_shared_incorrect_source_map(self):
+        case = next(c for c in cases() if c.name == "gcd_exact")
+        test, update, done = case.program.nodes
+        # Wrong line, identical math. The IR interpreter and the spreadsheet
+        # agree on every row and the answer. Only the Python trace disagrees.
+        nodes = (test, replace(update, span=done.span), done)
+        case.program = replace(case.program, nodes=nodes)
+        grid, probe = self.load(case)
+        with self.assertRaisesRegex(AssertionError, "CPython step 2 source line"):
+            compare(probe, case, grid, case.inputs[0])
+        self.assertEqual(probe.get("Run", "B6"), 21)
+
+    def test_python_detects_a_shared_wrong_predicate(self):
+        case = next(c for c in cases() if c.name == "lower_bound")
+        nodes = list(case.program.nodes)
+        read, less = nodes[3].ops
+        nodes[3] = replace(nodes[3], ops=(read, replace(less, predicate="<=")))
+        case.program = replace(case.program, nodes=tuple(nodes))
+        grid, probe = self.load(case)
+        with self.assertRaisesRegex(AssertionError, "CPython step 13 source line"):
+            compare(probe, case, grid, case.inputs[0])
+        self.assertEqual(probe.get("Run", "B6"), 1)
 
     def test_mutated_dispatch_remainder_and_budget(self):
         mutations = [

@@ -4,6 +4,7 @@ from collections import Counter
 
 from sheetforge.grid import INITIAL, col
 from sheetforge.runtime import calculate, run
+from tests.python_trace import observations
 
 
 def display(value):
@@ -105,4 +106,17 @@ def check_run(case, grid, values, summary, rows, hits, *, tag):
             check(cell, target, f"{tag} Trace!{col(c)}{INITIAL + i} ({grid.headers[c - 1]})")
     for node, count in zip(case.program.nodes, hits, strict=True):
         check(count, counts[node.id], f"{tag} Source visits for N{node.id}")
+    # Both consumers share the front end. Compare the cells directly to Python
+    # as well, so a consistently wrong graph cannot pass by agreeing with itself.
+    observed = observations(case.name, values, case.steps)
+    if observed is not None:
+        trace, status, result = observed
+        for i, (line, slots) in enumerate(trace):
+            label = f"{tag} CPython step {i}"
+            check(rows[i][2], display(line), f"{label} source line")
+            for k, value in enumerate(slots):
+                check(rows[i][5 + k], display(value), f"{label} Trace!{col(7 + k)}{INITIAL + i}")
+        check(summary[1], len(trace) - 1, f"{tag} CPython steps")
+        check(summary[5], status, f"{tag} CPython status")
+        check(summary[0], display(result), f"{tag} CPython answer")
     return final.step

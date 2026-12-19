@@ -57,8 +57,9 @@ class Semantics(unittest.TestCase):
 
     def test_broken_binary_search(self):
         program, initial = example("lower_bound")
-        changed = {**initial, "target": 8}
-        broken = compile_source(program.source.replace("middle + 1", "middle"), initial)
+        broken, changed = example("stalled")
+        self.assertEqual(changed, {**initial, "target": 8})
+        self.assertEqual(broken.source, program.source.replace("middle + 1", "middle"))
         good, bad = run(program, changed, 21), run(broken, changed, 21)
         self.assertEqual(
             next(i for i, (a, b) in enumerate(zip(good, bad, strict=False)) if a != b), 5
