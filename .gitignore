@@ -2,6 +2,7 @@ __pycache__/
 *.py[cod]
 .venv/
 .work/
+sheetforge-check-*/
 outputs/
 *.xlsx
 *.pdf

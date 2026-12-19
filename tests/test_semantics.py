@@ -271,7 +271,9 @@ class RejectInvalid(unittest.TestCase):
                 compile_source("def f(x): return 0", values)
 
     def test_byte_limits_and_encoding(self):
-        with TemporaryDirectory() as folder:
+        with TemporaryDirectory(
+            prefix="sheetforge-check-", dir=Path(__file__).resolve().parents[1]
+        ) as folder:
             file = Path(folder) / "input"
             for bad in (b"\xfa\xff", b"A" * (MAX_BYTES + 1)):
                 file.write_bytes(bad)

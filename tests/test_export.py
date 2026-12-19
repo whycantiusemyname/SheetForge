@@ -32,7 +32,7 @@ def formulas(path):
 
 class WorkbookTests(unittest.TestCase):
     def setUp(self):
-        work = TemporaryDirectory()
+        work = TemporaryDirectory(prefix="sheetforge-check-", dir=EXAMPLES.parent)
         self.addCleanup(work.cleanup)
         self.folder = Path(work.name)
         self.target = self.folder / "run.xlsx"

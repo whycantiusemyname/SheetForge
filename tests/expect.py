@@ -1,0 +1,59 @@
+"""Compare public observations, including the entire inactive tail."""
+
+from collections import Counter
+
+from sheetforge.grid import INITIAL, col
+from sheetforge.runtime import run
+
+
+def display(value):
+    if type(value) is bool:
+        return "TRUE" if value else "FALSE"
+    return "" if value is None else value
+
+
+def check(actual, expected, label):
+    actual = "" if actual is None else actual
+    if actual != expected or (type(actual) is bool) != (type(expected) is bool):
+        raise AssertionError(f"{label} expected {expected!r}, received {actual!r}")
+
+
+def check_run(case, grid, values, summary, rows, hits, *, tag):
+    events = run(case.program, values, case.steps)
+    final = events[-1]
+    counts = Counter(event.node for event in events)
+    last_line = "" if not final.node else case.program.nodes[final.node - 1].span.line
+    detail = final.field or ""
+    if final.fault:
+        fragment = " ".join(final.fault.excerpt(case.program.source).split())
+        detail = f"L{final.fault.location(case.program.source)}  {fragment}"
+    elif final.status == "STEP_LIMIT":
+        detail = f"Pending N{final.next_node}"
+    expected = [display(final.result), final.step, case.steps, "", last_line, final.status, detail]
+    for c, (cell, target) in enumerate(zip(summary, expected, strict=True), 2):
+        check(cell, target, f"{tag} Run!{col(c)}6")
+    if len(rows) != case.steps + 1:
+        raise AssertionError(f"{tag} missing rows, expected {case.steps + 1}, received {len(rows)}")
+    for i, row in enumerate(rows):
+        if i < len(events):
+            event = events[i]
+            node = case.program.nodes[event.node - 1] if event.node else None
+            want = [
+                i,
+                display(event.node),
+                node.span.line if node else "",
+                node.action.kind if node else "INPUT",
+                display(event.decision),
+                *map(display, event.slots),
+                display(event.next_node),
+                event.status,
+                display(event.result),
+                detail if i == final.step else "",
+            ]
+        else:
+            want = [""] * (grid.visible - 1)
+        for c, (cell, target) in enumerate(zip(row, want, strict=True), 2):
+            check(cell, target, f"{tag} Trace!{col(c)}{INITIAL + i} ({grid.headers[c - 1]})")
+    for node, count in zip(case.program.nodes, hits, strict=True):
+        check(count, counts[node.id], f"{tag} Source visits for N{node.id}")
+    return final.step
