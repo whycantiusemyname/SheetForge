@@ -1,12 +1,14 @@
 # What was verified
 
-The [recorded run](docs/verification.json) passed on 19 December 2026 UTC. It used a fresh Git archive of `af410f8`, a pinned Python environment and both installed spreadsheet engines. The code, examples and tests in that archive have the fingerprint below. Documentation edits do not affect it.
+The [recorded run](docs/verification.json) passed on 19 December 2026 UTC. It used a fresh Git archive of `6d2f790`, a pinned Python environment and both installed spreadsheet engines. Both shipped workbooks were rebuilt byte for byte from that archive. The code, examples and tests in it have the fingerprint below. Documentation edits do not affect it.
 
 | Check | Coverage | Observed outcome |
 |---|---|---|
-| Portable suite on Python 3.12.10 and XlsxWriter 3.2.9 | 50 test methods, including generated cases and deliberate mutations | 50 passed, zero skipped |
-| Microsoft Excel 16.0 build 20625 | 37 workbooks, 594 runs, 8,153 executed steps | All checked rows, outcomes and selected operations agreed |
-| LibreOffice 26.2.3.2 | 53 workbooks, 53 runs, 1,400 executed steps | All checked rows, outcomes and selected operations agreed |
+| Portable suite on Python 3.12.10 and XlsxWriter 3.2.9 | 98 test methods, including generated cases and deliberate mutations | 98 passed, zero skipped |
+| Excel 16.0 build 20625, v2 input | Four regions with 64 edits each | 256 comparisons agreed across native formulas, imported IR and compiled Python |
+| Excel 16.0 build 20625, v2 output | 16 generated workbooks and 466 observations, including 39 fault cases | All statuses, scalar and array outputs agreed with the reference machine |
+| Excel 16.0 build 20625, v1 trace | 37 workbooks, 594 runs, 8,153 executed steps | All checked rows, outcomes and selected operations agreed |
+| LibreOffice 26.2.3.2, v1 trace | 53 workbooks, 53 runs, 1,400 executed steps | All checked rows, outcomes and selected operations agreed |
 
 These are overlapping checks. An Excel run means one verified observation of a workbook, including its initial open, a rebuild or a subsequent edit. A step is an attempted action, excluding the initialization row and the unused tail. The figures count neither unique algorithms nor independent random trials.
 
@@ -20,9 +22,15 @@ uv run --python 3.12 --script check.py --extended --require-excel --require-calc
 
 The strict command fails if either engine cannot run. It needs Windows desktop Excel registered for COM, automatic calculation and LibreOffice. The native tests create a separate hidden Excel instance and a private Calc profile. A machine without these engines can still run `uv run --python 3.12 --script check.py --portable`. The [default one-command test](README.md#run-the-tests-from-a-clean-checkout) runs any available engines and prints the rest as skips.
 
-- **Source fingerprint** — `bd23464ea8f04f0d7c96b1799c1f6e260dafa07df6207f9e04e3655491c16a06`. [check.py](check.py) hashes relative paths and LF-normalized contents of the runner, dependency file, Python modules, tests and example inputs. Compare the report's `source_sha256` field before comparing counts.
+- **Source fingerprint** — `1e1bbc3eefb948010c6488543b26ce3ede3526e2bbd97b689b14f0d383605574`. [check.py](check.py) hashes relative paths and LF-normalized contents of the runners, dependency file, Python modules, tests, text IR and example inputs. Compare the report's `source_sha256` field before comparing counts.
 - **Seed** — `20261219` for the expression generator and extended engine cases. The separate standard-library answer checks use `1412`.
-- **Timing** — the recorded suite took 84.44 seconds. Within an already running Excel instance, the median workbook open took 111 ms. The median across 509 timed input changes was 18.21 ms from writing the input range through reading back the terminal status, including COM overhead. The engine suite checks the trace after this timing window. These local samples do not predict performance on other machines.
+- **Timing** — the recorded suite took 152.25 seconds. For the v1 cases, median workbook open took 215.45 ms. The median across 509 input changes was 26.05 ms from writing the input range through reading back the terminal status, including COM overhead. The engine suite checks the trace after this timing window. These local samples do not predict performance on other machines.
+
+## QR acceptance
+
+The [QR workbook](outputs/winter26-precision/SheetForge-QR.xlsx) contains 94,719 formula cells and occupies 2,435,054 bytes. Its SHA-256 is `af3c073b7de8c6f5f108a4b712c1fe3a3b5afe4ef7b2f9dd723076aa7c767592`. The optional [acceptance commands](IR-V2.md#qr-acceptance-test) are separate from the regular suite.
+
+The [reference report](docs/qr-verification.json) covers 15 messages per byte length from 1 through 17. All 255 IR executions agreed with CPython. A separate scoring implementation checked 2,040 candidates. All eight masks were selected. Comparing each selected matrix to qrcodegen 1.8.0 with the same mask yielded 112,455 matching modules. ZXing-C++ decoded every raster back to its input bytes.
 
 ## How the checks can fail
 
@@ -46,4 +54,4 @@ Separately from the totals above, the following walkthrough used the shipped fil
 | Clear C15 | INPUT_ERROR at step 0, diagnostic target, blank result and no stale steps. |
 | Enter 5, then 0, then 100 in C15 | Answer 2 in 11 steps, then a valid 0, then the insertion position 5. |
 
-Only the versions above were tested. Static previews can show empty formulas. The workbook expects automatic calculation and edits confined to the blue cells. The tests do not establish compatibility with browser viewers or every desktop release. The [language and size limits](README.md#boundaries) apply to every example.
+Only the versions above were tested. Static previews can show empty formulas. The workbooks expect automatic calculation and edits confined to the blue cells. The tests do not establish compatibility with browser viewers or every desktop release. See the [v1 trace limits](README.md#boundaries) and the [v2 static layout limits](IR-V2.md#excel-target-limits).

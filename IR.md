@@ -1,5 +1,7 @@
 # SheetForge IR · version 1
 
+This is the original step-by-step trace contract. The [v2 guide](IR-V2.md) covers the shared typed representation, Python and Excel inputs, and static workbook generation.
+
 **One source action advances time by one row.** Arithmetic stays inside the action. The complete old state remains available until every proposed update succeeds.
 
 This contract covers M1 and M2. The [records](sheetforge/ir.py), [verifier](sheetforge/verify.py), [reference interpreter](sheetforge/runtime.py) and [Excel formula planner](sheetforge/grid.py) implement it. The tables below use logical IDs. The implementation uses one-based positions in ordered tuples for parameter, vector, slot and temporary IDs. A slot's assignment bit is represented by a separate column in Excel and by the absence of a value in the interpreter.

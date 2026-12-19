@@ -1,10 +1,28 @@
 # SheetForge
 
-**Compile a small Python function to an Excel workbook you can step through.** Change an input, follow the branch it took and inspect the operands that produced the answer. Once compiled, the workbook runs offline using ordinary formulas. It needs no Python installation, macros, add-ins or iterative calculation.
+**Compile Python to native Excel formulas.** Open a workbook, edit an input and inspect how Excel computes the result. The compiled files run offline without Python, macros, add-ins or iterative calculation.
 
 Code Olympics Winter Championship 2026 · **Precision**
 
-[Open the demo workbook](outputs/winter26-precision/SheetForge.xlsx) · [Read the source function](examples/lower_bound.py) · [See the intermediate representation](IR.md)
+[Open the QR workbook](outputs/winter26-precision/SheetForge-QR.xlsx) · [Read its Python source](examples/v2/qr_v1.py) · [Explore the typed IR](IR-V2.md) · [Step through binary search](outputs/winter26-precision/SheetForge.xlsx)
+
+## Change a message and scan the result
+
+Open the [QR demo](outputs/winter26-precision/SheetForge-QR.xlsx) in desktop Excel with automatic calculation. Edit **Run!C8** and press Enter. Try `SheetForge`, `A` and `ABCDEFGHIJKLMNOPQ`. The chosen mask changes from 1 to 0 to 6. Scan the grid after each edit. Each symbol contains exactly the text in the cell.
+
+![The Excel print view shows the editable message, the chosen mask and the calculated grid.](docs/qr-excel.png)
+
+The example accepts **1–17 printable ASCII characters**. Enter a leading apostrophe twice to store one literal apostrophe. An empty or invalid input clears the old grid. Restore a valid message to recalculate. On **Details**, compare the eight penalties in C36:C43 and inspect the 26 codewords in C45:C70. On **Calc**, select a formula and follow its source position.
+
+SheetForge reads [typed Python](examples/v2/balances.py), [mapped worksheet formulas](examples/v2/balances.sheet.json) and [handwritten IR](examples/v2/balances.sfir). All three use the same verifier, reference interpreter and Excel planner. A fixed loop can expand into direct references. A dynamic write can update an array through checked choices. The [v2 guide](IR-V2.md) explains the supported subset and how the 94,719-formula QR workbook is built.
+
+```sh
+python -m sheetforge.v2 examples/v2/balances.py --ir
+python -m sheetforge.v2 examples/v2/balances.sheet.json --trace 2
+uv run --python 3.12 --with XlsxWriter==3.2.9 python -m sheetforge.v2 examples/v2/qr_v1.py --bitmap matrix -o live.xlsx
+```
+
+The original v1 workbook below is useful for seeing a data-dependent loop one action at a time. Its command, language limits and trace layout are specific to v1.
 
 ## Try one cell
 
@@ -70,6 +88,8 @@ With target 8, steps 17 and 21 both leave the interval at [3, 4) and the next no
 
 ## Why it works
 
+This section and the following limits describe the v1 trace compiler. See [the v2 contract](IR-V2.md) for arrays, words, text, helpers and worksheet import.
+
 Consider [Euclid's algorithm](examples/gcd.py). The loop visits three source actions, each with its own node ID.
 
 ```text
@@ -106,6 +126,8 @@ The CLI bounds parsing time in a separate process and never imports the source f
 
 | Evidence | What it can catch |
 |---|---|
+| [Two source adapters](tests/test_v2_sheet.py) and [Excel edits](tests/v2_excel.py) | Compare compiled Python, typed worksheet imports, handwritten IR and real Excel results. Check invalid edits and recovery. |
+| [Independent QR tests](verify_qr.py) and [native page decoding](verify_qr_excel.py) | Compare complete matrices, all eight candidate scores and the bytes decoded from Excel's printed page. These optional checks use separate pinned tools. |
 | [Hand traces and trusted Python answers](tests/test_semantics.py) | Off-by-one budgets, bad swaps, unassigned locals and disagreement with `math.gcd` or `bisect_left`. The example functions are trusted repository fixtures. |
 | [Python line events](tests/python_trace.py) | Compare worksheet rows directly to line numbers and local variables from the three trusted terminating examples. Two deliberately damaged graphs check that a shared compiler bug is still detectable when the interpreter agrees with Excel. |
 | [Generated programs](tests/test_properties.py) | 200 independently evaluated expression trees across six inputs each, including nested faults. Predicate combinations, nested loops and back edges are checked separately. |
@@ -117,4 +139,4 @@ The portable evaluator is deliberately limited to formulas emitted here. It cann
 
 ## AI disclosure
 
-The entrant proposed compiling Python through an intermediate representation into native Excel formulas and approved the competition scope and two milestones. OpenAI Codex helped design the IR, wrote the implementation, fixtures, tests and documentation, ran the local checks and corrected a hand-derived trace after a failing test. No AI model runs in the compiler or workbook. The entrant is responsible for reviewing and explaining the submitted code.
+The entrant proposed compiling Python through a common intermediate representation into native Excel formulas, requested a second input from worksheet formulas, and selected QR encoding as a minimum expressiveness test. OpenAI Codex helped design the IR, implemented the compiler, fixtures, tests and documentation, ran local checks and fixed discrepancies. No AI model runs in the compiler or workbook. The entrant is responsible for reviewing and explaining the submitted code.

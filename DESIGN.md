@@ -1,5 +1,7 @@
 # SheetForge
 
+This document describes the v1 trace architecture. See [IR v2](IR-V2.md) for the independent static Excel target and the two typed front ends.
+
 **Compile a Python function into an Excel workbook you can step through.** Change an input, scroll back through the decisions, and inspect the formula that produced any state. The workbook runs offline with Excel's ordinary calculation engine.
 
 Code Olympics Winter · Precision · M1 and M2

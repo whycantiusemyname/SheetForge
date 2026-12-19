@@ -1,0 +1,95 @@
+# SheetForge v2 · One typed program, two inputs, two ways to run it
+
+Change the blue cell in the [matrix demo](outputs/winter26-precision/SheetForge-QR.xlsx). Excel recalculates the data, check bytes, placement, eight candidate scores and winning matrix using the formulas in the file. The [source](examples/v2/qr_v1.py) is ordinary annotated Python with four functions. The compiler has no instruction for that algorithm. A second [matrix test](tests/test_v2_layout.py) uses the same view for a rectangular checkerboard.
+
+## Run the same calculation three ways
+
+From the project root, use Python 3.12 or later. Reading, checking and interpreting v2 use the standard library. Writing an Excel workbook also needs the pinned XlsxWriter in [requirements.txt](requirements.txt).
+
+```sh
+python -m sheetforge.v2 examples/v2/balances.py --trace 4
+python -m sheetforge.v2 examples/v2/balances.sheet.json --ir
+python -m sheetforge.v2 examples/v2/balances.sfir
+```
+
+All three commands describe the same contract. With opening balance 20 and changes −7, +5, −6, the results are the vector [13, 18, 12] and scalar 12. The [Python loop](examples/v2/balances.py) carries the current balance and a new version of the history across iterations. The [worksheet map](examples/v2/balances.sheet.json) simply adds each change to the result above it. The [handwritten IR](examples/v2/balances.sfir) is a third, independently specified implementation. The three produce the same 19-formula layout cost. Their block counts differ.
+
+```sh
+python -m sheetforge.v2 examples/v2/qr_v1.py --plan --bitmap matrix
+uv run --python 3.12 --with XlsxWriter==3.2.9 python -m sheetforge.v2 examples/v2/qr_v1.py --bitmap matrix -o live.xlsx
+```
+
+Choose a fresh file name. The writer audits the saved formulas against the plan before publishing the file. A pre-existing destination is preserved. The workbook needs automatic calculation in desktop Excel. File previews that do not recalculate may show blank cells.
+
+| Option | Meaning |
+|---|---|
+| `-i data.json` | Bind inputs by name. The default is a sibling file such as `balances.json`. |
+| `--check` / `--ir` | Verify, or print canonical text. Typed front ends need no sample values here. |
+| `--trace N` | Record a bounded prefix of block events, including call depth, selected branch and passed values. |
+| `--steps N` / `--work N` | Bound reference execution. The defaults are 1,000,000 block visits and 10,000,000 work units. |
+| `--plan` | Check support and estimate formula count before writing an Excel file. |
+| `--workbook file.xlsx` | With a `.sheet.json` map, obtain formulas from the indicated sheet instead of inline cells. Input values still come from JSON. |
+| `--legacy` | Parse a [v1 source](examples/lower_bound.py) and lift each old action to a v2 block, preserving the old program counter and initialized flags. |
+
+A normal return exits with code 0, a reference execution fault with code 1 and a rejected request with code 2. `UNSUPPORTED` identifies a missing Excel translation. `LAYOUT_BUDGET` means expansion exceeded a resource limit. Neither implies an invalid IR module.
+
+## Core contract
+
+A [module](sheetforge/v2/model.py) declares a version, a named entry and statically known functions. Each function has named inputs, named outputs, an entry edge and basic blocks. The operands of one instruction can read function inputs, parameters of the current block and previous definitions in that block. A definition cannot overwrite a visible name. Only block arguments carry local values across an edge. All arguments refer to the same pre-transfer state, which makes swaps unambiguous.
+
+```text
+module 2 guarded
+func guarded(x: Int, d: Int) -> (result: Int)
+  entry test()
+  block test()
+    let zero: Bool = eq(d, 0)
+    branch zero, skip(), divide()
+  block skip()
+    return (0)
+  block divide()
+    let q: Int = fdiv(x, d)
+    return (q)
+end
+```
+
+The [verifier](sheetforge/v2/verify.py) checks both arms, operand and result types, shapes, entry and back edges, return signatures, reachability and the entire call graph. Recursion is rejected. `branch` evaluates only its selected path. `select` chooses between two values that have already been computed. A guard that protects a division needs a branch. Source positions are diagnostic metadata, independent of execution.
+
+| Family | Semantics |
+|---|---|
+| `Int`, `Bool` | Distinct types. Every integer operation is checked against ±9,999,999. Floor division rounds down. A nonzero remainder has the divisor's sign. |
+| `Word<w>` | Unsigned words of 1–32 bits. AND, OR, XOR, complement and shifts preserve width. Shift counts must be in [0, w). A checked cast fails on overflow. Explicit truncation keeps low bits. |
+| `Text<n>` | Up to n Unicode code points, capacity 1–4,096. Length, code point lookup and explicit ASCII encoding/decoding are available to the interpreter. The Excel adapter has a narrower domain below. |
+| `T[d1,d2,...]` | Immutable rectangular arrays with 1–4 axes, at most 65,536 elements, row-major order. Text arrays also have a total character bound. |
+| Array operations | Fill, pack, shape lookup, read, functional update, slice, reshape, concatenate and matrix transpose. Core indices are zero-based and nonnegative. The Python adapter normalizes negative indices explicitly. |
+| Calls and failures | Functions may return several typed values. Calls share step and work budgets. A failure reports the responsible function, block, instruction and origin. Failed runs publish no partial outputs. |
+
+The [text codec](sheetforge/v2/codec.py) never executes source text. It preserves typed constants, origins and argument order. Both the text IR and v2 JSON inputs are capped at 4 MiB. The Python source cap is 32 KiB. The reference interpreter bounds trace storage separately from execution and reports any truncation.
+
+## How the adapters meet
+
+The [builder](sheetforge/v2/builder.py) accepts ordinary assignments and control flow. Starting at each use, it propagates the need for a value backward until a definition supplies it. This determines the arguments on each edge. Parallel moves are resolved before renaming. A value still needed on entry indicates a possible read before assignment.
+
+- [Python](sheetforge/v2/python.py) uses the first function as entry. Annotate parameters with `int`, `bool` or quoted IR types such as `"Int[2,3]"` and `"Text<17>"`. Output types can be inferred. Return distinct local names for stable output labels. Supported constructs include tuples, assignments, augmented writes, static helper calls, assertions, Boolean short circuiting, guarded expressions, `while`, `for range`, early return, break and continue. Repeated scalar initialization and independent rectangular rows are supported. Repeated mutable rows, partial-row references and control paths that disagree on aliasing are rejected. Helpers read their array arguments and can return one fresh array alongside scalars. Read each input as a separate value. Imports, arbitrary method calls, floats and dynamic growth are outside the subset.
+- [Worksheet formulas](sheetforge/v2/sheet.py) use a map of parameter names to [A1 range, type] pairs. The reader follows dependencies from the requested outputs. Supported expressions include local A1 references with optional dollar signs, integer arithmetic and comparisons, `IF`, `INT(a/b)`, `MOD`, `ABS`, `MIN`, `MAX`, `SUM` and scalar `INDEX` on a declared input region. INDEX uses one-based, positive coordinates. Blanks, coercions, cycles, unsupported calls, shared formula records and external references on a required path are rejected. The [package reader](sheetforge/v2/xlsx.py) ignores formula caches and never launches Excel. It reads a small, normal worksheet with up to 4,096 populated cells. The region importer does not reconstruct formatting or infer loops.
+- The [reference machine](sheetforge/v2/runtime.py) is the common executable specification. The [Excel planner](sheetforge/v2/plan.py) receives the verified module alone. Input cells are symbolic references. Literal arithmetic and fixed array positions can be resolved while compiling. Input-dependent reads and writes emit checked choices. A static loop may be unrolled. Bounded text lengths can also terminate expansion. At a dynamic branch, the planner compiles two separate error paths and uses the nearest shared continuation to merge them. The selected path determines the first observable fault.
+
+A useful check is to delete the QR source and inspect the core. The instructions and both adapters still support [running balances](examples/v2/balances.py), [repeated histogram updates](examples/v2/histogram.py), [rectangular transpose](examples/v2/transpose.py) and [guarded division](examples/v2/guarded.py). Each has its own Python, worksheet and handwritten representations. The histogram comparison domain is 0–2. Python also permits negative indices, while a direct core read rejects them and a counting formula ignores values outside its bins.
+
+## Excel target limits
+
+The static target accepts numeric and Boolean scalars, vectors and matrices. Direct scalar ASCII text inputs of capacity up to 40 support length and code point operations. Text outputs, general Unicode handling and arbitrary data-dependent loops remain outside this target. Use the reference machine for the full v2 contract. The original [v1 trace layout](IR.md) still supports its own bounded dynamic loops. The adapters and the static target have separate capability limits.
+
+A dynamic index may choose among up to 128 elements. The planner also limits worksheet width, helper rows, symbolic work and expansion depth. [Bounds propagation](sheetforge/v2/bounds.py) removes checks only when the entire interval fits. Unselected faults do not invalidate a selected result. Changing initial input values does not change the generated formulas. The [portable tests](tests/test_v2_layout.py) reopen generated XML, discard caches and exercise the formulas after edits.
+
+Use `--bitmap NAME` for one scalar input and a named matrix of up to 64 by 64. A value of 1 or Boolean true displays black. All other values display white. The numeric values remain on Details. The view uses conditional formatting with a white border and prints on one page.
+
+## QR acceptance test
+
+[The example](examples/v2/qr_v1.py) encodes 1–17 printable ASCII characters in byte mode, Version 1-L. It produces 19 data bytes and seven check bytes, computes placement and format information, applies eight masks and chooses the first minimum penalty. Rule 3 uses the two explicit eleven-module patterns within the symbol. Other encoders can treat boundaries or ties differently. The tests compare symbols at the same mask and check all scores separately.
+
+```sh
+uv run --python 3.12 --script verify_qr.py --per-length 15
+uv run --python 3.12 --script verify_qr_excel.py --per-length 15
+```
+
+The first optional test compares CPython, serialized IR, an independent encoder, a separate scoring implementation and ZXing-C++. The second requires Windows desktop Excel. It edits the saved workbook, reads the full matrix, scores, mask and codewords, then decodes the full PDF page printed by Excel at 144 dpi. It also checks invalid inputs and recovery. Each accepts a smaller sample count for a quicker check. These extra libraries are verification tools only. No encoder, barcode reader or PDF library runs in the compiler or the workbook.
