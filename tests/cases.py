@@ -5,9 +5,8 @@ from random import Random
 
 from sheetforge.frontend import compile_source
 from sheetforge.ir import MAX_INT, Program
+from tests.generated import SEED, expressions, inputs
 from tests.support import example
-
-SEED = 20261219
 
 
 @dataclass
@@ -107,7 +106,49 @@ def cases(extended=False):
         [{"xs": list(range(32))}, {"xs": [MAX_INT] * 32}, {"xs": [0] * 32}],
         67,
     )
+    yield fixture(
+        "inversions",
+        "def pairs(xs):\n i,n = 0,0\n while i < len(xs):\n  j = i+1\n"
+        "  while j < len(xs):\n   if xs[i] > xs[j]:\n    n = n+1\n"
+        "   j = j+1\n  i = i+1\n return n",
+        [{"xs": xs} for xs in ([4, 3, 2, 1], [0, 0, 0, 0], [2, -1, 2, -1])],
+        64,
+    )
+    yield fixture(
+        "rotate",
+        "def rotate(x,y,z):\n x,y,z=y,z,x\n return x+y-z",
+        [{"x": 1, "y": 0, "z": -8}, {"x": 0, "y": 1, "z": 2}],
+        2,
+    )
     if extended:
+        # Choose cases by behavior as well as by size. These expressions include
+        # nested faults, a stale value after an edit and mixed-sign arithmetic.
+        ids = {4, 15, 32, 40, 49, 62, 66, 79, 89, 95, 113, 184}
+        for i, tree in enumerate(expressions(200)):
+            if i in ids:
+                yield fixture(f"tree_{i}", "def f(x,y,v): return " + tree.render(), inputs(), 1)
+        yield fixture(
+            "four_vectors",
+            "def f(a,b,c,d,i): return a[i]+b[-1]-c[0]*d[i]",
+            [
+                {"a": [-1] * 32, "b": list(range(32)), "c": [1] * 32, "d": [7] * 32, "i": i}
+                for i in (0, -32, -33, 31, 32)
+            ],
+            1,
+        )
+        yield fixture(
+            "single_line",
+            "def f(x): x=x+1; x=x*2; return x",
+            [{"x": 3}, {"x": MAX_INT}],
+            3,
+        )
+        yield fixture(
+            "nested_guard",
+            "def f(a,b):\n if a:\n  if b!=0:\n   return a%b\n  return a\n"
+            " elif b<0:\n  return b\n else:\n  return 1//0",
+            [{"a": a, "b": b} for a, b in ((0, -1), (1, 0), (1, 2), (0, 2))],
+            5,
+        )
         yield fixture(
             "all_writers",
             "def f(x):\n" + " x=x+1\n" * 63 + " return x",

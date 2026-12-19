@@ -14,7 +14,7 @@ from zipfile import BadZipFile, ZipFile
 
 from xlsxwriter.utility import xl_cell_to_rowcol
 
-from .grid import FIRST_INPUT, INITIAL, Grid, col
+from .grid import FIRST_INPUT, INITIAL, SOURCE_FIRST, SOURCE_WINDOW, Grid, col
 from .ir import ForgeError
 
 _SHEETS = ("Run", "Trace", "Source")
@@ -32,7 +32,9 @@ _PARTS = {
 }
 _NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 _REF = re.compile(r"(?:(Run|Trace|Source)!)?([A-Z]{1,3}[1-9]\d*)(?::([A-Z]{1,3}[1-9]\d*))?")
-_FUNCTION = re.compile(r"(?:AND|OR|IF|INT|INDEX|ABS|MIN|MAX|COUNTIF|NOT|ISBLANK|ISNUMBER)(?=\()")
+_FUNCTION = re.compile(
+    r"(?:AND|OR|IF|INT|INDEX|ABS|MIN|MAX|COUNTIF|NOT|ISBLANK|ISNUMBER|LEN|LEFT)(?=\()"
+)
 _TEXT = re.compile(r'"[^"]*"')
 
 
@@ -99,18 +101,28 @@ def validate_layout(g: Grid):
         _acyclic(edges, f"trace row {row}")
 
     run_graph = {}
-    allowed = run_inputs | set(g.run_formulas) | {f"C{g.inspector}"}
+    allowed = run_inputs | set(g.run_formulas) | set(g.run_constants) | {f"C{g.inspector}"}
     for address, body in g.run_formulas.items():
         deps = set()
         for sheet, c, lo, hi in _references(body):
             if sheet == "Trace" and address not in run_inputs:
                 if 2 <= c <= len(g.headers) and INITIAL <= lo <= hi <= INITIAL + g.steps:
                     continue
-            if sheet is None and hi == lo and f"{col(c)}{lo}" in allowed:
-                ref = f"{col(c)}{lo}"
-                if address in run_inputs and ref not in run_inputs:
+            if (
+                sheet == "Source"
+                and c == 4
+                and lo == SOURCE_FIRST
+                and hi == SOURCE_FIRST + len(g.source_lines) - 1
+                and address in {f"G{r}" for r in range(FIRST_INPUT, FIRST_INPUT + SOURCE_WINDOW)}
+            ):
+                continue
+            if sheet is None and hi - lo < len(allowed):
+                refs = {f"{col(c)}{row}" for row in range(lo, hi + 1)}
+                if not refs <= allowed:
+                    raise ForgeError(f"Unknown Run reference in {address}.")
+                if address in run_inputs and not refs <= run_inputs:
                     raise ForgeError("Input validation cannot depend on a result.")
-                deps.add(ref)
+                deps.update(refs)
             else:
                 raise ForgeError(f"Invalid Run dependency in {address}.")
         run_graph[address] = deps

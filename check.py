@@ -17,7 +17,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
 
-from tests.cases import SEED, cases
+from tests.cases import cases
+from tests.generated import SEED
 
 ROOT = Path(__file__).resolve().parent
 

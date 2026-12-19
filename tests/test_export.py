@@ -175,6 +175,29 @@ class WorkbookTests(unittest.TestCase):
         self.assertEqual(len(list(grid.rows())), 2)
         self.assertIn((2, f"B{INITIAL + 1}"), formulas(self.target))
 
+    def test_source_window_reads_only_the_source_table(self):
+        source = "def f(x):\n" + " x = x + 1\n" * 22 + " return x"
+        graph = compile_source(source, {"x": 0})
+        grid = export(graph, {"x": 0}, self.target, 24)
+        self.assertIn("INDEX(Source!", grid.run_formulas["G10"])
+        grid.run_formulas["G10"] = "Source!F100"
+        with self.assertRaises(ForgeError):
+            validate_layout(grid)
+
+    def test_step_selection_cannot_specialize_the_machine(self):
+        program, values = example("lower_bound")
+        for bad in (-1, 17, 0.5, True):
+            with self.assertRaises(ForgeError):
+                export(program, values, self.target, 16, inspect_step=bad)
+        grid = export(program, values, self.target, 16, inspect_step=4)
+        other = self.folder / "automatic.xlsx"
+        export(program, values, other, 16)
+        self.assertEqual(formulas(self.target), formulas(other))
+        with ZipFile(self.target) as saved:
+            root = ET.fromstring(saved.read("xl/worksheets/sheet1.xml"))
+            value = root.find(f".//{N}c[@r='C{grid.inspector}']/{N}v")
+            self.assertEqual(value.text, "4")
+
     def test_cli_sidecar_and_machine_readable_trace(self):
         stdout, stderr = io.StringIO(), io.StringIO()
         args = [str(EXAMPLES / "gcd.py"), "-o", str(self.target), "--trace", "--steps", "8"]

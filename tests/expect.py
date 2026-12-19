@@ -3,7 +3,7 @@
 from collections import Counter
 
 from sheetforge.grid import INITIAL, col
-from sheetforge.runtime import run
+from sheetforge.runtime import calculate, run
 
 
 def display(value):
@@ -16,6 +16,55 @@ def check(actual, expected, label):
     actual = "" if actual is None else actual
     if actual != expected or (type(actual) is bool) != (type(expected) is bool):
         raise AssertionError(f"{label} expected {expected!r}, received {actual!r}")
+
+
+def check_details(grid, values, events, step, cells, label):
+    """Check intermediate values, not only public variables after an action."""
+    expected = []
+    if step:
+        event = events[step]
+        program = grid.program
+        node = program.nodes[event.node - 1]
+        vectors = [values[p.name] for p in program.vectors]
+        before = events[step - 1].slots
+        temps = []
+
+        def resolve(ref):
+            if ref.kind == "literal":
+                return ref.value
+            values = before if ref.kind == "slot" else temps
+            return values[ref.value - 1]
+
+        for index, op in enumerate(node.ops, 1):
+            args = tuple(map(resolve, op.args))
+            fault = event.operation == index
+            value = event.status if fault else calculate(op, args, vectors)
+            operation = (op.code + " " + op.predicate).strip()
+            expression = " ".join(op.span.excerpt(program.source).split())
+            expected.append(
+                (
+                    operation,
+                    expression,
+                    display(args[0]),
+                    display(args[1]) if len(args) > 1 else "",
+                    display(value),
+                )
+            )
+            if fault:
+                break
+            temps.append(value)
+        else:
+            action = node.action
+            args = list(map(resolve, action.values)) if len(action.values) <= 2 else []
+            args.extend(["", ""])
+            value = event.result if action.kind == "RETURN" else f"Next N{event.next_node}"
+            expected.append((action.kind, None, display(args[0]), display(args[1]), value))
+
+    expected.extend([("",) * 5] * (grid.detail_rows - len(expected)))
+    for i, (row, targets) in enumerate(zip(cells, expected, strict=True)):
+        for column, (value, want) in enumerate(zip(row, targets, strict=True), 6):
+            if want is not None:
+                check(value, want, f"{label} step {step} Run!{col(column)}{grid.detail_first + i}")
 
 
 def check_run(case, grid, values, summary, rows, hits, *, tag):

@@ -34,10 +34,18 @@ def main(argv=None):
         help=f"Maximum executed actions (default {DEFAULT_STEPS})",
     )
     parser.add_argument("--ir", action="store_true", help="Print the compiled nodes")
+    parser.add_argument(
+        "--inspect-step",
+        type=int,
+        metavar="N",
+        help="Preselect a trace step on Run (blank follows the final step)",
+    )
     parser.add_argument("--trace", action="store_true", help="Print reference events as JSON lines")
     args = parser.parse_args(argv)
     if not (args.output or args.ir or args.trace):
         parser.error("Choose -o FILE.xlsx, --ir, --trace or a combination.")
+    if args.inspect_step is not None and not args.output:
+        parser.error("--inspect-step requires an output workbook.")
     try:
         check_budget(args.steps)
         inputs = args.inputs if args.inputs is not None else args.source.with_suffix(".json")
@@ -52,7 +60,7 @@ def main(argv=None):
                         "Install the writer with python -m pip install -r requirements.txt."
                     ) from exc
                 raise
-            grid = export(program, values, args.output, args.steps)
+            grid = export(program, values, args.output, args.steps, inspect_step=args.inspect_step)
             print(
                 f"Wrote {args.output}  ({len(program.nodes)} nodes, {args.steps} steps, "
                 f"{grid.count} formulas). Open Run and edit the blue inputs.",

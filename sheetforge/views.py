@@ -7,7 +7,7 @@ from xlsxwriter import Workbook
 from xlsxwriter.utility import xl_cell_to_rowcol
 
 from .display import describe
-from .grid import FIRST_INPUT, INITIAL, SOURCE_FIRST, Grid, col
+from .grid import FIRST_INPUT, INITIAL, SOURCE_FIRST, SOURCE_WINDOW, Grid, col
 from .ir import MAX_INT, ForgeError
 
 INK = "#192D47"
@@ -45,6 +45,11 @@ def styles(book):
             bg_color=INK, font_color=WHITE, align="center", bold=True, right=1, right_color=WHITE
         ),
         "internal": fmt(bg_color=MUTED, font_color=WHITE, align="center"),
+        "band": fmt(bg_color=INK, font_color=WHITE, align="center_across", bold=True),
+        "expression": fmt(font_name="Consolas", font_size=10, text_wrap=True),
+        "output": fmt(
+            font_name="Consolas", font_size=10, bold=True, font_color=VIOLET, align="right"
+        ),
         "label": fmt(font_color=MUTED, bold=True),
         "name": fmt(font_name="Consolas", font_size=11),
         "cell": fmt(),
@@ -117,13 +122,13 @@ def base(ws, title, end, fmt, color):
         ws.write_blank(2, i, None, fmt["rule"])
 
 
-def _run(ws, g, values, fmt):
+def _run(ws, g, values, fmt, inspect_step):
     base(ws, "SheetForge", 10, fmt, INK)
-    widths = [24, 15, 17, 3, 11, 23, 15, 15, 15]
+    widths = [24, 15, 17, 3, 12, 28, 12, 12, 18]
     for i, width in enumerate(widths, 1):
         ws.set_column(i, i, width)
-    ws.set_column("K:M", 16, None, {"hidden": True, "level": 1})
-    ws.set_column("N:N", 2, None, {"collapsed": True})
+    ws.set_column("K:U", 18, None, {"hidden": True, "level": 1})
+    ws.set_column("V:V", 2, None, {"collapsed": True})
     ws.set_zoom(95)
     string(ws, 2, 4, g.program.name, fmt["function"])
     for column, label in (
@@ -171,24 +176,27 @@ def _run(ws, g, values, fmt):
     # IR are kept together on Source, including longer lines and all comments.
     string(ws, 8, 6, "Source", fmt["section"])
     string(ws, 8, 7, "The selected step highlights its line.", fmt["subtle"])
-    header(ws, 9, 6, ("Line", "Python"), fmt["header"])
+    header(ws, 9, 6, ("Line",), fmt["header"])
+    string(ws, 9, 7, "Python", fmt["band"])
     for c in range(7, 10):
-        ws.write_blank(8, c, None, fmt["header"])
-    for i, line in enumerate(g.source_lines[:22], 1):
-        ws.write_number(8 + i, 5, i, fmt["line"])
-        text = line.expandtabs(8)
-        string(ws, 9 + i, 7, text if len(text) <= 54 else text[:50] + " ...", fmt["code"])
-    end = 9 + min(22, len(g.source_lines))
+        ws.write_blank(8, c, None, fmt["band"])
+    if len(g.source_lines) <= SOURCE_WINDOW:
+        for i, line in enumerate(g.source_lines, 1):
+            ws.write_number(8 + i, 5, i, fmt["line"])
+            text = line.expandtabs(8)
+            string(ws, 9 + i, 7, text if len(text) <= 54 else text[:50] + " ...", fmt["code"])
+    end = 9 + min(SOURCE_WINDOW, len(g.source_lines))
     highlight(ws, f"F10:J{end}", "=AND($M$10>0,$F10=$M$11)", fmt["highlight"])
-    if len(g.source_lines) > 22:
-        string(ws, 33, 6, "See Source for the full function.", fmt["subtle"])
 
     sel = g.inspector
     string(ws, sel - 1, 2, "Inspect a step", fmt["section"])
     string(ws, sel - 1, 3, "Select", fmt["input_label"])
     string(ws, sel - 1, 4, "Showing", fmt["label"])
     string(ws, sel, 2, "Blank follows last", fmt["subtle"])
-    ws.write_blank(f"C{sel}", None, fmt["input"])
+    if inspect_step is None:
+        ws.write_blank(f"C{sel}", None, fmt["input"])
+    else:
+        ws.write_number(f"C{sel}", inspect_step, fmt["input"])
     ws.data_validation(
         f"C{sel}",
         {
@@ -213,11 +221,49 @@ def _run(ws, g, values, fmt):
             f'=AND(D{start}<>"",OR(C{start}="",D{start}<>C{start}))',
             fmt["changed"],
         )
-    note = end + (4 if len(g.source_lines) > 22 else 2)
+    detail = g.detail_first
+    header(
+        ws,
+        detail - 1,
+        6,
+        ("Operation", "Expression", "Input 1", "Input 2", "Output"),
+        fmt["header"],
+    )
+    for row in range(detail, detail + g.detail_rows):
+        ws.set_row(row - 1, 24)
+    highlight(
+        ws,
+        f"J{detail}:J{detail + g.detail_rows - 1}",
+        f"=AND($M$16>0,J{detail}=$G$6)",
+        fmt["invalid"],
+    )
+    for addr, value in g.run_constants.items():
+        if type(value) is int:
+            ws.write_number(addr, value)
+        elif ws.write_string(addr, value) != 0:
+            raise ForgeError("Shorten the expression in the step inspector.")
+    for column, text in enumerate(
+        (
+            "Validated",
+            "First issue",
+            "Selection",
+            "Offset",
+            "Count",
+            "Op",
+            "Expression",
+            "Argument 1",
+            "Argument 2",
+            "Output",
+            "Fault ordinal",
+        ),
+        11,
+    ):
+        string(ws, 9, column, text, fmt["internal"])
+    note = detail + g.detail_rows + 1
     string(ws, note, 6, "Trace", fmt["label"])
-    string(ws, note, 7, "See each step and the state after it.", fmt["note"])
+    string(ws, note, 7, "Follow every step and inspect the formulas.", fmt["note"])
     string(ws, note + 1, 6, "Source", fmt["label"])
-    string(ws, note + 1, 7, "Inspect the compiled nodes and their visit counts.", fmt["note"])
+    string(ws, note + 1, 7, "See the full program, compiled nodes and visit counts.", fmt["note"])
 
     special = {
         "B6": "result",
@@ -225,6 +271,7 @@ def _run(ws, g, values, fmt):
         "F6": "value",
         "G6": "state",
         "H6": "detail",
+        f"F{detail - 2}": "section",
         f"D{sel}": "bold_number",
         f"B{sel + 1}": "name",
         f"C{sel + 1}": "center",
@@ -233,9 +280,13 @@ def _run(ws, g, values, fmt):
     for addr, body in g.run_formulas.items():
         row, column = xl_cell_to_rowcol(addr)
         style = special.get(addr, "ok" if column == 3 and row < sel - 1 else "number")
+        if FIRST_INPUT <= row + 1 <= end and column in (5, 6):
+            style = "line" if column == 5 else "code"
+        if detail <= row + 1 < detail + g.detail_rows and 5 <= column <= 9:
+            style = ("center", "expression", "number", "number", "output")[column - 5]
         formula(ws, addr, body, fmt[style])
     ws.print_area(0, 0, max(sel + 4 + len(g.program.slots), note + 2), 9)
-    ws.set_selection("C10" if g.fields else f"C{sel}")
+    ws.set_selection("B2")
 
 
 def _trace(ws, g, fmt):
@@ -305,9 +356,10 @@ def _source(ws, g, fmt):
         ws.set_column(i, i, width)
     ws.freeze_panes(3, 0)
     string(ws, 5, 2, g.program.name, fmt["section"])
-    header(ws, SOURCE_FIRST - 1, 2, ("Line", "Nodes", "Python"), fmt["header"])
+    header(ws, SOURCE_FIRST - 1, 2, ("Line", "Nodes"), fmt["header"])
+    string(ws, SOURCE_FIRST - 1, 4, "Python", fmt["band"])
     for c in (4, 5):
-        ws.write_blank(SOURCE_FIRST - 2, c, None, fmt["header"])
+        ws.write_blank(SOURCE_FIRST - 2, c, None, fmt["band"])
     for i, text in enumerate(g.source_lines, 1):
         row = SOURCE_FIRST + i - 1
         ids = [str(n.id) for n in g.program.nodes if n.span.line == i]
@@ -361,7 +413,7 @@ def _source(ws, g, fmt):
     ws.print_area(0, 0, g.fault_first + len(g.faults) - 1, 5)
 
 
-def write_book(file, g: Grid, values):
+def write_book(file, g: Grid, values, *, inspect_step=None):
     with Workbook(
         file, {"in_memory": True, "strings_to_urls": False, "strings_to_formulas": False}
     ) as book:
@@ -370,6 +422,6 @@ def write_book(file, g: Grid, values):
         )
         run, trace, source = (book.add_worksheet(name) for name in ("Run", "Trace", "Source"))
         fmt = styles(book)
-        _run(run, g, values, fmt)
+        _run(run, g, values, fmt, inspect_step)
         _trace(trace, g, fmt)
         _source(source, g, fmt)

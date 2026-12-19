@@ -16,6 +16,7 @@ from .verify import verify
 FIRST_INPUT = 10
 INITIAL = 7
 SOURCE_FIRST = 7
+SOURCE_WINDOW = 12
 MAX_WIDTH = 384
 MAX_FORMULAS = 250_000
 MAX_LENGTH = 4096
@@ -57,6 +58,9 @@ class Grid:
     program: Program
     steps: int
     clock: int = field(init=False)
+    fault_column: int = field(init=False)
+    temp_columns: dict[tuple[int, int], int] = field(default_factory=dict)
+    run_constants: dict[str, int | str] = field(default_factory=dict)
     fields: list[Field] = field(default_factory=list)
     faults: list[Fault] = field(default_factory=list)
     headers: list[str] = field(default_factory=lambda: [""])
@@ -80,6 +84,14 @@ class Grid:
     @property
     def inspector(self):
         return FIRST_INPUT + max(2, len(self.fields)) + 2
+
+    @property
+    def detail_first(self):
+        return 13 + min(SOURCE_WINDOW, len(self.source_lines))
+
+    @property
+    def detail_rows(self):
+        return 1 + max(len(node.ops) for node in self.program.nodes)
 
     @property
     def visible(self):
@@ -158,6 +170,7 @@ def plan(program: Program, steps: int) -> Grid:
             )
     _Transition(grid).build()
     _control_panel(grid)
+    _step_details(grid)
     grid.check_size()
     return grid
 
@@ -286,6 +299,7 @@ class _Transition:
                 )
                 result = f"INDEX({data},{position})"
             temps.append(self.helper(label, f"IF(AND({active},{fault}=0),{result},0)"))
+            self.g.temp_columns[node.id, k] = len(self.g.headers)
 
         if fault != "0":
             self.faults.append((node.id, fault))
@@ -391,6 +405,7 @@ class _Transition:
             shown = f'IF({value}@,"TRUE","FALSE")' if slot.dtype == BOOL else value + "@"
             t[7 + i] = f'IF(AND({live},{bit}@),{shown},"")'
         self.g.clock = self.fixed["Clock"]
+        self.g.fault_column = self.fixed["Fault"]
 
 
 def _control_panel(g):
@@ -427,6 +442,17 @@ def _control_panel(g):
     run["M10"] = f"IF(ISNUMBER({chosen}),{chosen},0)"
     run["M11"] = f'IF(M10>0,{at(4, "M10")},"")'
     run["M12"] = f'IF(M10>0,{at(3, "M10")},"")'
+    if len(g.source_lines) > SOURCE_WINDOW:
+        length = len(g.source_lines)
+        source = interval("Source", "D", SOURCE_FIRST, length)
+        run["M17"] = (
+            f"IF(M10>0,MAX(1,MIN({length - SOURCE_WINDOW + 1},M11-{SOURCE_WINDOW // 2})),1)"
+        )
+        for i in range(SOURCE_WINDOW):
+            row = FIRST_INPUT + i
+            run[f"F{row}"] = f"M17+{i}"
+            text = f"INDEX({source},F{row})"
+            run[f"G{row}"] = f'IF({text}="","",IF(LEN({text})>54,LEFT({text},50)&" ...",{text}))'
     run[f"C{inspect + 1}"] = f'IF(M10>0,{at(6, "M10")},"")'
     run[f"D{inspect + 1}"] = (
         f'IF(AND(M10>0,{at(g.visible - 3, "M10")}<>""),"Next N"&{at(g.visible - 3, "M10")},"")'
@@ -443,3 +469,84 @@ def _control_panel(g):
     for node in g.program.nodes:
         row = g.graph_first + node.id - 1
         g.source_formulas[f"F{row}"] = f"COUNTIF({g.trace_range(3)},B{row})"
+
+
+def _step_details(g):
+    """Project the selected node's actual operands and results, without replay.
+
+    N:O indexes a compact directory by node ID. P:T stores operation labels,
+    source text, two operand views and the real result from Trace. U maps fault
+    IDs to the first failed ordinal. None of these cells are machine inputs.
+    """
+    run, constants = g.run_formulas, g.run_constants
+
+    def trace(number, before=False):
+        position = "MAX(1,M10)" if before else "M10+1"
+        return f"INDEX({g.trace_range(number)},{position})"
+
+    def operand(node, ref):
+        if ref.kind == "literal":
+            return f'"{str(ref.value).upper()}"' if type(ref.value) is bool else str(ref.value)
+        if ref.kind == "slot":
+            return trace(6 + ref.value, before=True)
+        result = trace(g.temp_columns[node.id, ref.value])
+        if node.ops[ref.value - 1].dtype == BOOL:
+            return f'IF({result},"TRUE","FALSE")'
+        return result
+
+    def line(row, node, ordinal, name, text, args, result):
+        constants[f"P{row}"] = name
+        constants[f"Q{row}"] = text
+        active = f"AND(M12={node.id},M14>={ordinal})"
+        for i, letter in enumerate("RS"):
+            expr = operand(node, args[i]) if i < len(args) else '""'
+            run[f"{letter}{row}"] = f'IF({active},{expr},"")' if expr != '""' else expr
+        run[f"T{row}"] = f'IF({active},IF(M16={ordinal},G6,{result}),"")'
+
+    cursor = FIRST_INPUT
+    for node in g.program.nodes:
+        key = FIRST_INPUT + node.id - 1
+        constants[f"N{key}"] = cursor - FIRST_INPUT + 1
+        constants[f"O{key}"] = len(node.ops) + 1
+        for ordinal, op in enumerate(node.ops, 1):
+            expression = " ".join(op.span.excerpt(g.program.source).split())
+            name = op.code + (" " + op.predicate if op.predicate else "")
+            result = trace(g.temp_columns[node.id, ordinal])
+            if op.dtype == BOOL:
+                result = f'IF({result},"TRUE","FALSE")'
+            line(cursor, node, ordinal, name, expression, op.args, result)
+            cursor += 1
+        action = node.action
+        result = f'"Next N"&{trace(g.visible - 3)}'
+        if action.kind == "BRANCH":
+            yes, no = action.targets
+            label = f"True N{yes}, false N{no}"
+        elif action.kind == "RETURN":
+            label = " ".join(node.span.excerpt(g.program.source).split())
+            result = trace(g.visible - 1)
+        else:
+            label = ", ".join(g.program.slots[d - 1].name for d in action.destinations)
+        args = action.values
+        if len(args) > 2:
+            label = f"{len(args)} slots. See Before/After."
+            args = ()
+        line(cursor, node, len(node.ops) + 1, action.kind, label, args, result)
+        cursor += 1
+
+    for i, fault in enumerate(g.faults, FIRST_INPUT):
+        constants[f"U{i}"] = fault.operation
+
+    def lookup(letter, length, position):
+        return f"INDEX({letter}{FIRST_INPUT}:{letter}{FIRST_INPUT + length - 1},{position})"
+
+    count = len(g.program.nodes)
+    run["M13"] = lookup("N", count, "MAX(1,M12)")
+    run["M15"] = f"IF(M10>0,{trace(g.fault_column)},0)"
+    run["M16"] = f"IF(M15>0,{lookup('U', len(g.faults), 'MAX(1,M15)')},0)" if g.faults else "0"
+    size = lookup("O", count, "MAX(1,M12)")
+    run["M14"] = f"IF(M10>0,IF(M16>0,M16,{size}),0)"
+    run[f"F{g.detail_first - 2}"] = 'IF(M10>0,"Step "&M10&"     Node "&M12,"No action selected")'
+    for i in range(g.detail_rows):
+        for target, source in zip("FGHIJ", "PQRST", strict=True):
+            item = lookup(source, cursor - FIRST_INPUT, f"MIN({cursor - FIRST_INPUT},M13+{i})")
+            run[f"{target}{g.detail_first + i}"] = f'IF(M14>{i},{item},"")'

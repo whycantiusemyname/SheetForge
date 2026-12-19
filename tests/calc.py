@@ -9,8 +9,9 @@ from zipfile import ZipFile
 
 from sheetforge.export import export
 from sheetforge.grid import INITIAL, col
+from sheetforge.runtime import run
 
-from .expect import check_run
+from .expect import check_details, check_run
 
 NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 
@@ -71,7 +72,15 @@ def _read_output(path, grid, case, values):
         for row in range(INITIAL, INITIAL + grid.steps + 1)
     ]
     hits = [source.get(f"F{grid.graph_first + i}") for i in range(len(grid.program.nodes))]
-    return check_run(case, grid, values, summary, rows, hits, tag=f"Calc {path.stem}")
+    step = check_run(case, grid, values, summary, rows, hits, tag=f"Calc {path.stem}")
+    details = [
+        [panel.get(f"{letter}{row}") for letter in "FGHIJ"]
+        for row in range(grid.detail_first, grid.detail_first + grid.detail_rows)
+    ]
+    check_details(
+        grid, values, run(grid.program, values, grid.steps), step, details, f"Calc {path.stem}"
+    )
+    return step
 
 
 def check_calc(root, programs, executable):

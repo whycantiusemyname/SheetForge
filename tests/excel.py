@@ -5,11 +5,11 @@ from statistics import median
 from time import perf_counter
 
 from sheetforge.export import export
-from sheetforge.grid import FIRST_INPUT, INITIAL, col
+from sheetforge.grid import FIRST_INPUT, INITIAL, SOURCE_WINDOW, col
 from sheetforge.ir import MAX_INT
 from sheetforge.runtime import run
 
-from .expect import check, check_run, display
+from .expect import check, check_details, check_run, display
 
 
 @contextmanager
@@ -39,7 +39,8 @@ def open_book(app, path):
 
 
 def _read_and_check(book, case, grid, values, tag):
-    summary = book.Worksheets("Run").Range("B6:H6").Value2[0]
+    panel = book.Worksheets("Run")
+    summary = panel.Range("B6:H6").Value2[0]
     trace = book.Worksheets("Trace")
     rows = trace.Range(f"B{INITIAL}:{col(grid.visible)}{INITIAL + case.steps}").Value2
     start = grid.graph_first
@@ -47,7 +48,15 @@ def _read_and_check(book, case, grid, values, tag):
         book.Worksheets("Source").Range(f"F{start}:F{start + len(case.program.nodes) - 1}").Value2
     )
     counts = [hits] if len(case.program.nodes) == 1 else [x[0] for x in hits]
-    return check_run(case, grid, values, summary, rows, counts, tag=tag)
+    step = check_run(case, grid, values, summary, rows, counts, tag=tag)
+    events = run(grid.program, values, grid.steps)
+    check_details(grid, values, events, step, _detail_values(panel, grid), tag)
+    return step
+
+
+def _detail_values(sheet, grid):
+    first = grid.detail_first
+    return sheet.Range(f"F{first}:J{first + grid.detail_rows - 1}").Value2
 
 
 def _error_scan(book, tag, allowed_input_errors=0):
@@ -71,6 +80,7 @@ def _inspector(sheet, grid, values):
     control = sheet.Range(f"C{sel}")
     for i in (0, 1, 4, 5, 8, len(events) - 1):
         control.Value2 = i
+        check_details(grid, values, events, i, _detail_values(sheet, grid), "User selection")
         check(sheet.Range(f"D{sel}").Value2, i, "Inspector step")
         check(
             sheet.Range("M11").Value2,
@@ -123,6 +133,21 @@ def _invalid_edits(book, case, grid):
     return count, steps
 
 
+def _source_window(sheet, grid, values):
+    events = run(grid.program, values, grid.steps)
+    control = sheet.Range(f"C{grid.inspector}")
+    for step in (1, 32, 64):
+        control.Value2 = step
+        executed = grid.program.nodes[events[step].node - 1].span.line
+        shown = sheet.Range(f"F{FIRST_INPUT}:G{FIRST_INPUT + SOURCE_WINDOW - 1}").Value2
+        indices = [int(row[0]) for row in shown]
+        if executed not in indices:
+            raise AssertionError(f"Source line {executed} outside window {indices}")
+        for number, text in shown:
+            check(text, grid.source_lines[int(number) - 1], f"Source window at step {step}")
+    control.ClearContents()
+
+
 def check_excel(root, programs):
     opened = []
     latencies = []
@@ -157,6 +182,11 @@ def check_excel(root, programs):
                     extra, used = _invalid_edits(book, case, grid)
                     runs += extra
                     steps += used
+                if case.name == "all_writers":
+                    _edit_inputs(sheet, grid, case.inputs[0])
+                    _source_window(sheet, grid, case.inputs[0])
+                    steps += _read_and_check(book, case, grid, case.inputs[0], "long source")
+                    runs += 1
                 details.append(
                     {
                         "program": case.name,

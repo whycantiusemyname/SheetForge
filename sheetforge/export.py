@@ -11,8 +11,19 @@ from .ir import DEFAULT_STEPS, ForgeError, Program
 from .views import write_book
 
 
-def export(program: Program, values: dict, destination: Path, steps: int = DEFAULT_STEPS) -> Grid:
+def export(
+    program: Program,
+    values: dict,
+    destination: Path,
+    steps: int = DEFAULT_STEPS,
+    *,
+    inspect_step: int | None = None,
+) -> Grid:
     grid = plan(program, steps)
+    if inspect_step is not None and (
+        type(inspect_step) is not int or not 0 <= inspect_step <= steps
+    ):
+        raise ForgeError(f"Choose an inspection step between 0 and {steps}.")
     invalid = bad_field(program.params, values)
     if invalid is not None:
         raise ForgeError(f"Input {invalid} does not match the compiled schema.")
@@ -30,7 +41,7 @@ def export(program: Program, values: dict, destination: Path, steps: int = DEFAU
     ) as temp:
         sibling = Path(temp.name)
     try:
-        write_book(sibling, grid, values)
+        write_book(sibling, grid, values, inspect_step=inspect_step)
         audit_xlsx(sibling, grid)
         # Both operations fail if another process has won the race to this name.
         if os.name == "nt":
