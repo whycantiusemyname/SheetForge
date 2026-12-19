@@ -1,30 +1,31 @@
 {
-  "source_sha256": "1e1bbc3eefb948010c6488543b26ce3ede3526e2bbd97b689b14f0d383605574",
+  "source_sha256": "5c61a2f23713dae19d46b0b79e4f8e0316cd86f962dab41c5eced36d97bd6dfe",
   "python": "3.12.10",
   "xlsxwriter": "3.2.9",
   "seed": 20261219,
   "extended": true,
   "portable": {
-    "tests": 98,
+    "tests": 110,
     "passed": true,
     "skipped": 0
   },
   "Excel": {
     "engine": "Microsoft Excel 16.0 build 20625",
     "v2_imports": {
-      "runs": 256,
+      "runs": 320,
       "by_program": {
         "balances": 64,
         "guarded": 64,
         "histogram": 64,
-        "transpose": 64
+        "transpose": 64,
+        "weighted": 64
       }
     },
     "v2_exports": {
-      "workbooks": 16,
-      "runs": 466,
-      "fault_cases": 39,
-      "reference_steps": 3975,
+      "workbooks": 22,
+      "runs": 579,
+      "fault_cases": 44,
+      "reference_steps": 7095,
       "files": [
         {
           "program": "balances_python",
@@ -111,6 +112,48 @@
           "formulas": 57
         },
         {
+          "program": "weighted_python",
+          "runs": 32,
+          "fault_cases": 0,
+          "reference_steps": 1964,
+          "formulas": 66
+        },
+        {
+          "program": "weighted_sheet",
+          "runs": 32,
+          "fault_cases": 0,
+          "reference_steps": 96,
+          "formulas": 66
+        },
+        {
+          "program": "weighted_ir",
+          "runs": 32,
+          "fault_cases": 0,
+          "reference_steps": 851,
+          "formulas": 87
+        },
+        {
+          "program": "comparison_edges",
+          "runs": 5,
+          "fault_cases": 1,
+          "reference_steps": 5,
+          "formulas": 12
+        },
+        {
+          "program": "prefix",
+          "runs": 8,
+          "fault_cases": 3,
+          "reference_steps": 64,
+          "formulas": 37
+        },
+        {
+          "program": "enumerate",
+          "runs": 4,
+          "fault_cases": 1,
+          "reference_steps": 140,
+          "formulas": 39
+        },
+        {
           "program": "matrix",
           "runs": 12,
           "fault_cases": 6,
@@ -144,230 +187,230 @@
     "executed_steps": 8153,
     "workbooks": 37,
     "edit_count_timed": 509,
-    "median_open_ms": 215.45,
-    "median_edit_ms": 26.05,
+    "median_open_ms": 122.06,
+    "median_edit_ms": 22.15,
     "files": [
       {
         "program": "gcd",
         "formulas": 3909,
         "bytes": 55148,
-        "open_ms": 229.25
+        "open_ms": 194.18
       },
       {
         "program": "gcd_limit",
         "formulas": 279,
         "bytes": 14526,
-        "open_ms": 153.3
+        "open_ms": 159.77
       },
       {
         "program": "gcd_exact",
         "formulas": 309,
         "bytes": 14870,
-        "open_ms": 280.52
+        "open_ms": 168.17
       },
       {
         "program": "lower_bound",
         "formulas": 6137,
         "bytes": 79370,
-        "open_ms": 215.65
+        "open_ms": 270.23
       },
       {
         "program": "search_exact",
         "formulas": 826,
         "bytes": 21648,
-        "open_ms": 335.33
+        "open_ms": 151.41
       },
       {
         "program": "search_limit",
         "formulas": 779,
         "bytes": 21131,
-        "open_ms": 173.41
+        "open_ms": 129.98
       },
       {
         "program": "stalled",
         "formulas": 1042,
         "bytes": 24091,
-        "open_ms": 433.34
+        "open_ms": 122.06
       },
       {
         "program": "guard",
         "formulas": 139,
         "bytes": 12832,
-        "open_ms": 239.35
+        "open_ms": 165.67
       },
       {
         "program": "signed",
         "formulas": 158,
         "bytes": 13023,
-        "open_ms": 181.46
+        "open_ms": 158.73
       },
       {
         "program": "limits",
         "formulas": 123,
         "bytes": 12484,
-        "open_ms": 154.64
+        "open_ms": 173.08
       },
       {
         "program": "index_first",
         "formulas": 163,
         "bytes": 13252,
-        "open_ms": 257.87
+        "open_ms": 144.08
       },
       {
         "program": "division_first",
         "formulas": 163,
         "bytes": 13257,
-        "open_ms": 132.29
+        "open_ms": 155.58
       },
       {
         "program": "predicate",
         "formulas": 304,
         "bytes": 14658,
-        "open_ms": 190.27
+        "open_ms": 100.91
       },
       {
         "program": "two_arrays",
         "formulas": 115,
         "bytes": 12417,
-        "open_ms": 115.15
+        "open_ms": 100.22
       },
       {
         "program": "constant",
         "formulas": 50,
         "bytes": 10711,
-        "open_ms": 241.79
+        "open_ms": 84.17
       },
       {
         "program": "last_fault",
         "formulas": 74,
         "bytes": 11638,
-        "open_ms": 170.72
+        "open_ms": 88.4
       },
       {
         "program": "sum_vector",
         "formulas": 2455,
         "bytes": 39928,
-        "open_ms": 215.45
+        "open_ms": 157.75
       },
       {
         "program": "inversions",
         "formulas": 3268,
         "bytes": 48779,
-        "open_ms": 460.33
+        "open_ms": 167.22
       },
       {
         "program": "rotate",
         "formulas": 146,
         "bytes": 12767,
-        "open_ms": 236.47
+        "open_ms": 98.63
       },
       {
         "program": "tree_4",
         "formulas": 159,
         "bytes": 13269,
-        "open_ms": 234.31
+        "open_ms": 105.11
       },
       {
         "program": "tree_15",
         "formulas": 115,
         "bytes": 12380,
-        "open_ms": 154.69
+        "open_ms": 119.22
       },
       {
         "program": "tree_32",
         "formulas": 205,
         "bytes": 14265,
-        "open_ms": 129.67
+        "open_ms": 103.51
       },
       {
         "program": "tree_40",
         "formulas": 148,
         "bytes": 13090,
-        "open_ms": 165.69
+        "open_ms": 99.85
       },
       {
         "program": "tree_49",
         "formulas": 163,
         "bytes": 13468,
-        "open_ms": 405.72
+        "open_ms": 114.91
       },
       {
         "program": "tree_62",
         "formulas": 139,
         "bytes": 12977,
-        "open_ms": 201.43
+        "open_ms": 111.54
       },
       {
         "program": "tree_66",
         "formulas": 121,
         "bytes": 12661,
-        "open_ms": 260.9
+        "open_ms": 103.86
       },
       {
         "program": "tree_79",
         "formulas": 143,
         "bytes": 13164,
-        "open_ms": 173.96
+        "open_ms": 100.04
       },
       {
         "program": "tree_89",
         "formulas": 249,
         "bytes": 15052,
-        "open_ms": 146.78
+        "open_ms": 105.53
       },
       {
         "program": "tree_95",
         "formulas": 203,
         "bytes": 14186,
-        "open_ms": 216.34
+        "open_ms": 149.03
       },
       {
         "program": "tree_113",
         "formulas": 161,
         "bytes": 13416,
-        "open_ms": 251.14
+        "open_ms": 107.31
       },
       {
         "program": "tree_184",
         "formulas": 174,
         "bytes": 13702,
-        "open_ms": 154.27
+        "open_ms": 151.74
       },
       {
         "program": "four_vectors",
         "formulas": 531,
         "bytes": 20765,
-        "open_ms": 403.07
+        "open_ms": 99.38
       },
       {
         "program": "single_line",
         "formulas": 139,
         "bytes": 12541,
-        "open_ms": 138.14
+        "open_ms": 102.96
       },
       {
         "program": "nested_guard",
         "formulas": 269,
         "bytes": 14976,
-        "open_ms": 194.45
+        "open_ms": 101.54
       },
       {
         "program": "all_writers",
         "formulas": 15425,
         "bytes": 194072,
-        "open_ms": 353.87
+        "open_ms": 258.19
       },
       {
         "program": "unicode",
         "formulas": 85,
         "bytes": 12000,
-        "open_ms": 205.13
+        "open_ms": 154.65
       },
       {
         "program": "long_loop",
         "formulas": 24637,
         "bytes": 277945,
-        "open_ms": 1297.13
+        "open_ms": 1078.0
       }
     ]
   },
@@ -378,5 +421,5 @@
     "executed_steps": 1400
   },
   "passed": true,
-  "elapsed_s": 152.25
+  "elapsed_s": 143.93
 }

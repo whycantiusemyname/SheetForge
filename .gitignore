@@ -9,6 +9,7 @@ outputs/winter26-precision/*
 *.xlsx
 !outputs/winter26-precision/SheetForge.xlsx
 !outputs/winter26-precision/SheetForge-QR.xlsx
+!outputs/winter26-precision/SheetForge-Weighted.xlsx
 *.pdf
 *.egg-info/
 .coverage

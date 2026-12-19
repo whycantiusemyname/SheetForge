@@ -1,6 +1,6 @@
 # SheetForge
 
-**Compile Python to native Excel formulas.** Open a workbook, edit an input and inspect how Excel computes the result. The compiled files run offline without Python, macros, add-ins or iterative calculation.
+**Compile a typed subset of Python to native Excel formulas.** Open a workbook, edit an input and inspect how Excel computes the result. The compiled files run offline without Python, macros, add-ins or iterative calculation.
 
 Code Olympics Winter Championship 2026 · **Precision**
 
@@ -22,9 +22,27 @@ python -m sheetforge.v2 examples/v2/balances.sheet.json --trace 2
 uv run --python 3.12 --with XlsxWriter==3.2.9 python -m sheetforge.v2 examples/v2/qr_v1.py --bitmap matrix -o live.xlsx
 ```
 
-The original v1 workbook below is useful for seeing a data-dependent loop one action at a time. Its command, language limits and trace layout are specific to v1.
+## Try a different algorithm
 
-## Try one cell
+In the [weighted score workbook](outputs/winter26-precision/SheetForge-Weighted.xlsx), four scores in **C8:C11** and four weights in **C13:C16** start at **86** in C20 and **TRUE** in C22. Set all scores to 0. The result is a valid zero. Set all weights to 0 and the validity flag turns false. Restore one weight to 1 to recover. An out-of-range integer also returns the pair `(0, FALSE)`. A blank or non-integer instead fails input validation and clears both results.
+
+Compare the [Python loop](examples/v2/weighted.py), [worksheet formulas](examples/v2/weighted.sheet.json) and [handwritten IR](examples/v2/weighted.sfir). The first pairs inputs with `zip`. The second uses `SUMPRODUCT`. The third checks each pair before multiplying. Each returns a floor-rounded score and a flag. All eight inputs must be integers between 0 and 100, and at least one weight must be positive.
+
+```sh
+python -m sheetforge.v2 examples/v2/weighted.py
+python -m sheetforge.v2 examples/v2/weighted.sheet.json
+python -m sheetforge.v2 examples/v2/weighted.sfir
+```
+
+### Where v2 stops
+
+The Python front end takes annotated functions and fixed-shape arrays. It does not implement floats, imports, dynamic list growth, recursion, arbitrary classes or Python exceptions. Every `Int` operation is checked against ±9,999,999. The worksheet reader needs explicit typed ranges on a single sheet. Unsupported formulas, coercions and external references are rejected.
+
+The Excel target handles numeric and Boolean scalars, vectors and matrices, plus direct ASCII text inputs of capacity at most 40. Text outputs, dynamic choices over more than 128 elements and arbitrary data-dependent loops remain unsupported. The IR interpreter can run more programs than this static target can export. See [bounded loops and precise limits](IR-V2.md#bounded-iteration) and the [edge tests](tests/test_v2_idioms.py).
+
+## Trace a dynamic loop in v1
+
+The original v1 workbook shows one action at a time. Its command, language limits and trace layout are specific to v1.
 
 Download the workbook and open it in desktop Excel with automatic calculation enabled. A static file preview may leave formulas blank. On **Run**, the sorted array is in **C10:C14**. The function finds the first zero-based position whose value is at least the target. It returns the length when every value is smaller.
 
@@ -57,6 +75,8 @@ The script declares pinned dependencies. First use may download Python and packa
 For an existing Python 3.12 environment, install `requirements.txt` and run `python check.py`. Native Excel checks additionally need `pywin32==311` on Windows. The uv command handles that dependency on Windows.
 
 ## Compile a function
+
+The following commands target the original v1 trace layout. Use `python -m sheetforge.v2` for the typed examples above.
 
 ```sh
 uv run --python 3.12 --with XlsxWriter==3.2.9 python -m sheetforge examples/lower_bound.py --inspect-step 4 -o search.xlsx
@@ -106,6 +126,8 @@ N3                          RETURN a
 Read [the design](DESIGN.md) for the stages and [the IR contract](IR.md) for the exact semantics.
 
 ## Boundaries
+
+This table describes v1 only. See [the v2 contract](IR-V2.md#core-contract) for the weighted and QR programs.
 
 | Area | Accepted behavior |
 |---|---|
