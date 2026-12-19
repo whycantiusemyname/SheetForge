@@ -1,0 +1,12 @@
+{
+  "name": "histogram",
+  "sheet": "Counts",
+  "inputs": {"items": ["A1:A4", "Int[4]"]},
+  "outputs": {"bins": ["C1:C3", "Int[3]"], "maximum": ["C4", "Int"]},
+  "cells": {
+    "C1": "=IF(A1=0,1,0)+IF(A2=0,1,0)+IF(A3=0,1,0)+IF(A4=0,1,0)",
+    "C2": "=IF(A1=1,1,0)+IF(A2=1,1,0)+IF(A3=1,1,0)+IF(A4=1,1,0)",
+    "C3": "=IF(A1=2,1,0)+IF(A2=2,1,0)+IF(A3=2,1,0)+IF(A4=2,1,0)",
+    "C4": "=MAX(C1:C3)"
+  }
+}

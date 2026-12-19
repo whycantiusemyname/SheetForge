@@ -149,6 +149,8 @@ def _source_window(sheet, grid, values):
 
 
 def check_excel(root, programs):
+    from .v2_excel import check_import
+
     opened = []
     latencies = []
     runs = steps = 0
@@ -156,6 +158,8 @@ def check_excel(root, programs):
     with isolated_excel() as app:
         version = f"{app.Name} {app.Version} build {int(app.Build)}"
         print(version, flush=True)
+        imported = check_import(app)
+        print(f"  v2 worksheet imports  {imported['runs']} three-way comparisons", flush=True)
         for case in programs:
             path = root / (case.name + ".xlsx")
             grid = export(case.program, case.inputs[0], path, case.steps)
@@ -201,6 +205,7 @@ def check_excel(root, programs):
             )
     return {
         "engine": version,
+        "v2_imports": imported,
         "runs": runs,
         "executed_steps": steps,
         "workbooks": len(programs),

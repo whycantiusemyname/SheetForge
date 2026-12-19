@@ -1,0 +1,7 @@
+{
+  "name": "guarded",
+  "sheet": "Division",
+  "inputs": {"x": ["A2", "Int"], "d": ["B2", "Int"]},
+  "outputs": {"result": ["C2", "Int"]},
+  "cells": {"C2": "=IF(B2=0,0,INT(A2/B2))"}
+}

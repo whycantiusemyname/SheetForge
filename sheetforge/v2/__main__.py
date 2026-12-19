@@ -13,6 +13,7 @@ from .codec import dumps, load
 from .legacy import lift
 from .python import compile_python
 from .runtime import DEFAULT_STEPS, DEFAULT_WORK, Machine
+from .sheet import load_sheet
 from .types import external
 
 
@@ -51,13 +52,20 @@ def main(argv=None):
         description="Inspect a .sfir program or run it against typed JSON values.",
     )
     parser.add_argument(
-        "source", type=Path, help="A .sfir module, typed .py file, or v1 source with --legacy"
+        "source",
+        type=Path,
+        help="A .sfir module, typed .py file, .sheet.json map, or v1 source with --legacy",
     )
     parser.add_argument(
         "-i", "--inputs", type=Path, help="JSON data, default is the sibling .json file"
     )
     parser.add_argument(
         "--legacy", action="store_true", help="Lower through the v1 Python front end"
+    )
+    parser.add_argument(
+        "--workbook",
+        type=Path,
+        help="Read formulas for a .sheet.json map from this .xlsx instead of inline cells",
     )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--ir", action="store_true", help="Print canonical v2 text without running")
@@ -72,16 +80,22 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.trace and (args.ir or args.check):
         parser.error("--trace needs execution")
+    is_sheet = args.source.name.lower().endswith(".sheet.json")
+    if args.workbook and (not is_sheet or args.legacy):
+        parser.error("--workbook requires a .sheet.json region map")
     try:
         if not args.source.is_file():
             raise ForgeError("Choose a regular source file.")
-        path = args.inputs or args.source.with_suffix(".json")
+        default = args.source.with_suffix("") if is_sheet else args.source
+        path = args.inputs or default.with_suffix(".json")
         values = None
         if args.legacy:
             graph, values = compile_text(read_text(args.source), read_text(path))
             mod = lift(graph)
         elif args.source.suffix.lower() == ".py":
             mod = compile_python(read_text(args.source))
+        elif is_sheet:
+            mod = load_sheet(args.source, args.workbook)
         else:
             mod = load(args.source)
         if args.ir:
