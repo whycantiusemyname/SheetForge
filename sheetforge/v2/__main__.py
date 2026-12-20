@@ -10,6 +10,7 @@ from ..inputs import read_text
 from ..ir import ForgeError
 from ..worker import compile_text
 from .codec import dumps, load, load_json
+from .diagnostics import cost
 from .layout import MAX_EXCEL_STEPS, BudgetExceeded, Unsupported
 from .legacy import lift
 from .plan import plan
@@ -131,6 +132,8 @@ def main(argv=None):
                 f"{grid.name} fits {target} with {grid.count} formulas, "
                 f"{len(grid.rows)} calculation rows, {grid.visits} expanded block visits."
             )
+            for item in cost(grid)["hotspots"]:
+                print(f"  {item['origin']}: {item['rows']} rows, {item['formulas']} formulas")
             return 0
         if values is None:
             values = load_json(path)

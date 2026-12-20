@@ -1,0 +1,22 @@
+{
+  "source_sha256": "810a597bf666d1ac3b6f5b6aa526bb170dbf0b00b48c12a44c6c282e5a60bec0",
+  "python": "3.12.10",
+  "xlsxwriter": "3.2.9",
+  "seed": 20261219,
+  "extended": false,
+  "portable": {
+    "tests": 142,
+    "passed": true,
+    "skipped": 0
+  },
+  "Excel": {
+    "skipped": "disabled by --portable",
+    "required": false
+  },
+  "Calc": {
+    "skipped": "disabled by --portable",
+    "required": false
+  },
+  "passed": true,
+  "elapsed_s": 29.76
+}

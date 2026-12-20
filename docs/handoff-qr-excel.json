@@ -1,0 +1,31 @@
+{
+  "engine": "Microsoft Excel 16.0 build 20625",
+  "xlsx_sha256": "af3c073b7de8c6f5f108a4b712c1fe3a3b5afe4ef7b2f9dd723076aa7c767592",
+  "pymupdf": "1.27.2.2",
+  "zxing-cpp": "3.1.1",
+  "input": "Run!C8",
+  "method": "Excel PDF, complete first page at 144 dpi, grayscale",
+  "seed": 20261220,
+  "samples_per_length": 15,
+  "lengths": [
+    1,
+    17
+  ],
+  "calculation_matches": 255,
+  "decoded_byte_matches": 255,
+  "modules_compared": 112455,
+  "mask_counts": {
+    "0": 75,
+    "1": 10,
+    "2": 22,
+    "3": 88,
+    "4": 18,
+    "5": 6,
+    "6": 8,
+    "7": 28
+  },
+  "invalid_edits": 3,
+  "recovered": true,
+  "median_edit_to_status_ms": 559.9,
+  "results_sha256": "3810c849b786f810e53d45e97c17fa4f33055d9bb70d6ff278d6507ecf300156"
+}

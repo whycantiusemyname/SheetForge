@@ -183,7 +183,7 @@ class PythonFrontEnd(unittest.TestCase):
             "def f(): return [1, True]",
             "def f(): return ()",
             "def f(): return [[0]*3]*2",
-            "def f(): return [i for i in range(2)]",
+            "def f(): return [i for i in range(2) if i > 0]",
             "def f(): return [1] * -3",
             "def f(): return 4 ** 3",
             "def f(): return 1 or 2",

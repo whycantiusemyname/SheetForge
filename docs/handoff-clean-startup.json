@@ -1,0 +1,27 @@
+{
+  "entrypoint": "python -m sheetforge.studio",
+  "clean_git_index_snapshot": true,
+  "resources": {
+    "/": {
+      "status": 200,
+      "bytes": 3391
+    },
+    "/app.js": {
+      "status": 200,
+      "bytes": 9337
+    },
+    "/style.css": {
+      "status": 200,
+      "bytes": 7001
+    },
+    "/api/config": {
+      "status": 200,
+      "bytes": 8838
+    },
+    "/legacy.xlsx": {
+      "status": 200,
+      "bytes": 79370
+    }
+  },
+  "passed": true
+}

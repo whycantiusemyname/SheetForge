@@ -1,0 +1,35 @@
+{
+  "qr_formula_maps_equal": true,
+  "formula_count": 94719,
+  "published_qr_sha256": "af3c073b7de8c6f5f108a4b712c1fe3a3b5afe4ef7b2f9dd723076aa7c767592",
+  "studio_qr_sha256": "67306673a48a0e94950c4f104f7cc8c80db4c508dbe7a0509c0b46d3361395e1",
+  "diamond_native_edits": [
+    {
+      "radius": 0,
+      "status": "RETURNED",
+      "lit_modules": 1
+    },
+    {
+      "radius": 1,
+      "status": "RETURNED",
+      "lit_modules": 4
+    },
+    {
+      "radius": 10,
+      "status": "RETURNED",
+      "lit_modules": 40
+    },
+    {
+      "radius": 11,
+      "status": "ASSERTION_FAILED",
+      "lit_modules": 0
+    },
+    {
+      "radius": 0,
+      "status": "RETURNED",
+      "lit_modules": 1
+    }
+  ],
+  "engine": "Microsoft Excel 16.0 build 20625",
+  "passed": true
+}

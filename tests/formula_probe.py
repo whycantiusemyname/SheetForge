@@ -15,7 +15,7 @@ from zipfile import ZipFile
 
 _NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 _TOKENS = re.compile(
-    r'"[^"]*"|(?:(?:Run|Trace|Source|Details|Calc)!)?[A-Z]+\d+(?::[A-Z]+\d+)?|'
+    r'"(?:[^"]|"")*"|(?:(?:Run|Trace|Source|Details|Calc)!)?[A-Z]+\d+(?::[A-Z]+\d+)?|'
     r"[A-Z]+|\d+|<=|>=|<>|."
 )
 _RANK = {
@@ -69,7 +69,7 @@ def parse(body):
         elif word == "-":
             left = ("NEG", expression(5))
         elif word[0] == '"':
-            left = word[1:-1]
+            left = word[1:-1].replace('""', '"')
         elif word.isdecimal():
             left = int(word)
         elif word in ("TRUE", "FALSE"):
@@ -201,6 +201,8 @@ class Probe:
             return type(args[0]) is str
         if name == "EXACT":
             return args[0] == args[1]
+        if name == "UNICHAR":
+            return chr(args[0])
         if name == "UNICODE":
             return ord(args[0][0])
         if name == "MID":

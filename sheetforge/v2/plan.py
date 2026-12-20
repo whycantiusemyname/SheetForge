@@ -25,6 +25,31 @@ class _Planner(Lowering):
         self.blocks = {fn.name: {b.name: b for b in fn.blocks} for fn in module.functions}
         self.joins = {}
         self.visits = 0
+        # Defer a write only when every use is a scalar read in this same block.
+        # Whole-array results, transfers, helper calls and complex control flow
+        # retain the original eager layout and its established sharing behavior.
+        for fn in module.functions:
+            for block in fn.blocks:
+                end = block.end
+                escaped = (
+                    end.yes.args + end.no.args + (end.condition,)
+                    if isinstance(end, Branch)
+                    else end.args
+                )
+                for index, inst in enumerate(block.body):
+                    if inst.op != "set":
+                        continue
+                    name = inst.results[0].name
+                    if name in escaped:
+                        continue
+                    uses = [
+                        (consumer, axis)
+                        for consumer in block.body[index + 1 :]
+                        for axis, arg in enumerate(consumer.args)
+                        if arg == name
+                    ]
+                    if all(consumer.op == "get" and axis == 0 for consumer, axis in uses):
+                        self.defer_writes.add(id(inst))
 
     def invoke(self, name, args):
         fn = self.functions[name]
@@ -124,11 +149,10 @@ def plan(module: Module, *, bitmap: str | None = None, steps: int | None = None)
     if sum(r.port.type.size for r in (*inputs, *outputs)) > MAX_ROWS:
         raise BudgetExceeded("Too many visible input and result cells.")
     refs = tuple(planner.input(r) for r in inputs)
-    if any(r.port.type.kind == "Text" for r in outputs):
-        raise Unsupported("This target requires numeric or Boolean outputs.")
     results = (
         planner.invoke(module.entry, refs) if steps is None else expand(planner, fn, refs, steps)
     )
+    results = tuple(planner.materialize(value) for value in results)
     return Plan(
         module.entry,
         inputs,

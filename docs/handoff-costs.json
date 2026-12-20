@@ -1,0 +1,72 @@
+{
+  "baseline_revision": "ea94592",
+  "baseline": {
+    "weighted": {
+      "formulas": 66,
+      "helper_rows": 44,
+      "expanded_visits": 72,
+      "planning_s": 0.0011,
+      "export_s": 0.01,
+      "bytes": 9826
+    },
+    "routes": {
+      "formulas": 8513,
+      "helper_rows": 7316,
+      "expanded_visits": 1412,
+      "planning_s": 0.026,
+      "export_s": 0.4039,
+      "bytes": 238473
+    },
+    "qr_v1": {
+      "formulas": 94719,
+      "helper_rows": 92063,
+      "expanded_visits": 213087,
+      "planning_s": 1.9539,
+      "export_s": 18.8021,
+      "bytes": 2435054
+    },
+    "update": {
+      "formulas": 404,
+      "helper_rows": 266,
+      "expanded_visits": 1,
+      "planning_s": 0.0085,
+      "export_s": 0.1097,
+      "bytes": 20520
+    }
+  },
+  "current": {
+    "weighted": {
+      "formulas": 66,
+      "helper_rows": 44,
+      "expanded_visits": 72,
+      "planning_s": 0.0009,
+      "export_s": 0.0156,
+      "bytes": 9826
+    },
+    "routes": {
+      "formulas": 8513,
+      "helper_rows": 7316,
+      "expanded_visits": 1412,
+      "planning_s": 0.0266,
+      "export_s": 0.3606,
+      "bytes": 238473
+    },
+    "qr_v1": {
+      "formulas": 94719,
+      "helper_rows": 92063,
+      "expanded_visits": 213087,
+      "planning_s": 2.0751,
+      "export_s": 19.0722,
+      "bytes": 2435054
+    },
+    "update": {
+      "formulas": 276,
+      "helper_rows": 138,
+      "expanded_visits": 1,
+      "planning_s": 0.008,
+      "export_s": 0.0898,
+      "bytes": 17015
+    }
+  },
+  "timing_note": "Single local observations under concurrent verification load; formula and helper-row counts are deterministic, timings are not a performance guarantee."
+}

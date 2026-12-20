@@ -1,0 +1,141 @@
+{
+  "studio_stopped": true,
+  "workbooks": {
+    "studio-total-ge.xlsx": {
+      "sha256": "274b94db085ff1f18a2a455a334417d0cb22a1eceb3adcb66a985b5934146d99",
+      "edits": [
+        {
+          "threshold": 10,
+          "status": "RETURNED",
+          "amount": 32.0
+        },
+        {
+          "threshold": 20,
+          "status": "RETURNED",
+          "amount": 20.0
+        },
+        {
+          "threshold": 21,
+          "status": "RETURNED",
+          "amount": 0.0
+        },
+        {
+          "threshold": null,
+          "status": "INPUT_ERROR",
+          "amount": ""
+        },
+        {
+          "threshold": 10,
+          "status": "RETURNED",
+          "amount": 32.0
+        }
+      ]
+    },
+    "studio-total-gt.xlsx": {
+      "sha256": "aeb147f6132201363c16dda2f7b58f26e99197fcdadaf7ae1063d1f7b0f0cf30",
+      "edits": [
+        {
+          "threshold": 10,
+          "status": "RETURNED",
+          "amount": 32.0
+        },
+        {
+          "threshold": 20,
+          "status": "RETURNED",
+          "amount": 0.0
+        },
+        {
+          "threshold": 21,
+          "status": "RETURNED",
+          "amount": 0.0
+        },
+        {
+          "threshold": null,
+          "status": "INPUT_ERROR",
+          "amount": ""
+        },
+        {
+          "threshold": 10,
+          "status": "RETURNED",
+          "amount": 32.0
+        }
+      ]
+    },
+    "studio-qr-A.xlsx": {
+      "sha256": "67306673a48a0e94950c4f104f7cc8c80db4c508dbe7a0509c0b46d3361395e1",
+      "decoded": [
+        {
+          "message": "A",
+          "mask": 0,
+          "decoded": "A"
+        },
+        {
+          "message": "SheetForge",
+          "mask": 1,
+          "decoded": "SheetForge"
+        }
+      ],
+      "invalid_and_recovery": true
+    },
+    "routes-1100.xlsx": {
+      "passed": true
+    },
+    "routes-1060.xlsx": {
+      "passed": true
+    },
+    "text-128.xlsx": {
+      "edits": [
+        {
+          "length": 0,
+          "status": "RETURNED"
+        },
+        {
+          "length": 1,
+          "status": "RETURNED"
+        },
+        {
+          "length": 40,
+          "status": "RETURNED"
+        },
+        {
+          "length": 41,
+          "status": "RETURNED"
+        },
+        {
+          "length": 128,
+          "status": "RETURNED"
+        },
+        {
+          "length": 129,
+          "status": "INPUT_ERROR"
+        },
+        {
+          "length": 4,
+          "status": "RETURNED"
+        },
+        {
+          "length": 1,
+          "status": "RETURNED"
+        },
+        {
+          "length": 1,
+          "status": "RETURNED"
+        },
+        {
+          "length": 3,
+          "status": "RETURNED"
+        },
+        {
+          "length": 2,
+          "status": "INPUT_ERROR"
+        },
+        {
+          "length": 1,
+          "status": "RETURNED"
+        }
+      ]
+    }
+  },
+  "engine": "Microsoft Excel 16.0 build 20625",
+  "elapsed_s": 14.4
+}

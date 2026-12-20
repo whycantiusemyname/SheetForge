@@ -2,9 +2,10 @@
 
 import ast
 
-from ..ir import ForgeError
+from ..ir import MAX_INT, ForgeError
 from .builder import Ref, literal
-from .model import BOOL, INT, Const, array, word
+from .model import BOOL, INT, Const, array, text, word
+from .pylist import ListExpressions
 from .pyparse import fail, here
 from .types import valid_type
 from .verify import MAX_ARGUMENTS
@@ -17,6 +18,8 @@ WIDE = word(32)
 
 def fixed(node):
     if isinstance(node, ast.Constant) and type(node.value) is int:
+        if not -MAX_INT <= node.value <= MAX_INT:
+            fail(node, "Literal integer is outside the supported Int domain.")
         return node.value
     if (
         isinstance(node, ast.UnaryOp)
@@ -24,7 +27,7 @@ def fixed(node):
         and isinstance(node.operand, ast.Constant)
         and type(node.operand.value) is int
     ):
-        return -node.operand.value
+        return -fixed(node.operand)
     fail(node, "Expected a literal integer.")
 
 
@@ -40,11 +43,12 @@ def range_args(node):
     return node.args
 
 
-class Expressions:
+class Expressions(ListExpressions):
     def __init__(self, graph, functions):
         self.g = graph
         self.functions = functions
         self.locals = {}
+        self.bounded = {}
 
     def op(self, node, op, dtype, *args):
         return self.g.emit(here(node), op, dtype, *args)
@@ -68,6 +72,13 @@ class Expressions:
             indices.append(node.slice)
             node = node.value
         owner = self.lookup(node)
+        if node.id in self.bounded:
+            if len(indices) != 1 or isinstance(indices[0], ast.Slice):
+                fail(node, "Access a bounded list by one live index.")
+            index = self.op(
+                indices[0], "normalize", INT, self.expr(indices[0]), self.bounded[node.id]
+            )
+            return node.id, owner, (index,)
         if len(indices) != len(owner.type.shape):
             fail(node, "Index all array dimensions. Partial row aliases are unsupported.")
         offsets = []
@@ -129,8 +140,94 @@ class Expressions:
             fail(node, "Use a scalar initializer and valid positive array dimensions.")
         return self.op(node, "fill", dtype, first)
 
+    def comprehension(self, node):
+        if len(node.generators) != 1:
+            fail(node, "Use one generator per comprehension level.")
+        gen = node.generators[0]
+        if gen.ifs or gen.is_async or not isinstance(gen.target, ast.Name):
+            fail(node, "Use a single named iterator without filtering or async.")
+        if isinstance(node.elt, (ast.List, ast.ListComp)) or (
+            isinstance(node.elt, ast.BinOp) and isinstance(node.elt.left, ast.List)
+        ):
+            return self.fill(node)
+        if (
+            isinstance(gen.iter, ast.Call)
+            and isinstance(gen.iter.func, ast.Name)
+            and gen.iter.func.id == "range"
+        ):
+            args = range_args(gen.iter)
+            bounds = [fixed(a) for a in args]
+            if len(bounds) == 3 and bounds[2] == 0:
+                fail(gen.iter, "A range step must be nonzero.")
+            indices = range(*bounds)
+            count = len(indices)
+
+            def fetch(i):
+                return literal(indices[i])
+        else:
+            vector = self.expr(gen.iter)
+            if len(vector.type.shape) != 1:
+                fail(gen.iter, "Comprehensions accept a fixed vector or constant range.")
+            count = vector.type.size
+
+            def fetch(i):
+                return self.op(gen.iter, "get", vector.type.element, vector, literal(i))
+
+        if not 1 <= count <= MAX_ARGUMENTS:
+            fail(
+                node,
+                f"A comprehension requires 1–{MAX_ARGUMENTS} elements; use a fixed buffer and loop for larger output.",
+            )
+        saved = self.locals.copy()
+        values = []
+        try:
+            for i in range(count):
+                self.locals[gen.target.id] = fetch(i)
+                value = self.expr(node.elt)
+                if value.type.shape:
+                    fail(
+                        node.elt,
+                        "Use scalar elements; nested rows must use the independent fill form.",
+                    )
+                values.append(value)
+        finally:
+            self.locals = saved
+        return self.op(node, "pack", array(values[0].type, count), *values)
+
+    def sliced(self, node):
+        value = self.expr(node.value)
+        if len(value.type.shape) != 1:
+            fail(node, "Slice one fixed-dimensional vector at a time.")
+        part = node.slice
+        step = 1 if part.step is None else fixed(part.step)
+        if step != 1:
+            fail(node, "Slices currently require a constant step of 1.")
+        start = None if part.lower is None else fixed(part.lower)
+        stop = None if part.upper is None else fixed(part.upper)
+        start, stop, _ = slice(start, stop, step).indices(value.type.size)
+        if stop <= start:
+            fail(node, "Empty fixed-array slices are unsupported; array extents must be positive.")
+        return self.op(
+            node,
+            "slice",
+            array(value.type.element, stop - start),
+            value,
+            literal(0),
+            literal(start),
+        )
+
     def binary(self, node, operation, left, right):
         op = type(operation)
+        if (
+            op is ast.Add
+            and left.type.kind == right.type.kind == "Text"
+            and not left.type.shape
+            and not right.type.shape
+        ):
+            dtype = text(left.type.width + right.type.width)
+            if not valid_type(dtype):
+                fail(node, "Concatenation exceeds the maximum declared text capacity.")
+            return self.op(node, "text_concat", dtype, left, right)
         if op in ARITHMETIC:
             return self.op(node, ARITHMETIC[op], INT, left, right)
         if op in BITS or op is ast.RShift:
@@ -162,9 +259,13 @@ class Expressions:
     def fold(self, node, name):
         """Reduce a vector in source order, with constant IR size and checked arithmetic."""
         vector = self.expr(node.args[0])
-        if len(vector.type.shape) != 1 or vector.type.element != INT:
+        logical = name in ("any", "all")
+        allowed = (INT, BOOL) if logical else (INT,)
+        if len(vector.type.shape) != 1 or vector.type.element not in allowed:
             fail(node, f"{name} expects a fixed one-dimensional Int array.")
-        if name == "sum":
+        if logical:
+            initial, first, op = literal(name == "all"), 0, "or" if name == "any" else "and"
+        elif name == "sum":
             initial = self.expr(node.args[1]) if len(node.args) == 2 else literal(0)
             first, op = 0, "add"
         else:
@@ -173,7 +274,8 @@ class Expressions:
             first, op = 1, name
         pos = here(node)
         index = self.g.slot(INT, "index")
-        acc = self.g.slot(INT, "acc")
+        dtype = BOOL if logical else INT
+        acc = self.g.slot(dtype, "acc")
         self.g.move((index, acc), (literal(first), initial), pos)
         head = self.g.new("fold", pos)
         body = self.g.new("element", pos)
@@ -183,8 +285,10 @@ class Expressions:
         more = self.op(node, "lt", BOOL, index, literal(vector.type.shape[0]))
         self.g.branch(more, body, done)
         self.g.current = body
-        item = self.op(node, "get", INT, vector, index)
-        value = self.op(node, op, INT, acc, item)
+        item = self.op(node, "get", vector.type.element, vector, index)
+        if logical:
+            item = self.truth(node, item)
+        value = self.op(node, op, dtype, acc, item)
         successor = self.op(node, "add", INT, index, literal(1))
         self.g.move((index, acc), (successor, value), pos)
         self.g.jump(head)
@@ -192,6 +296,11 @@ class Expressions:
         return acc
 
     def call(self, node):
+        if isinstance(node.func, ast.Attribute):
+            value = self.list_call(node)
+            if value is None:
+                fail(node, "append is a statement, not a value.")
+            return value
         if not isinstance(node.func, ast.Name) or node.keywords:
             fail(node, "Use direct positional calls to supported functions.")
         name = node.func.id
@@ -200,17 +309,24 @@ class Expressions:
             if len(results) != 1:
                 fail(node, "Unpack the helper results into separate names.")
             return results[0]
+        if name == "chr" and len(node.args) == 1:
+            return self.op(node, "character", text(1), self.expr(node.args[0]))
         if name == "ord" and len(node.args) == 1 and isinstance(node.args[0], ast.Subscript):
             access = node.args[0]
-            text = self.expr(access.value)
-            length = self.op(node, "length", INT, text)
+            string = self.expr(access.value)
+            length = self.op(node, "length", INT, string)
             ix = self.op(access, "normalize", INT, self.expr(access.slice), length)
-            return self.op(node, "codepoint", INT, text, ix)
+            return self.op(node, "codepoint", INT, string, ix)
         if name == "len" and len(node.args) == 1:
-            a = self.expr(node.args[0])
+            argument = node.args[0]
+            if isinstance(argument, ast.Name) and argument.id in self.bounded:
+                return self.bounded[argument.id]
+            a = self.expr(argument)
             if a.type.shape:
                 return self.op(node, "extent", INT, a, literal(0))
             return self.op(node, "length", INT, a)
+        if name in ("any", "all") and len(node.args) == 1:
+            return self.fold(node, name)
         if name == "sum" and len(node.args) in (1, 2):
             return self.fold(node, name)
         if name in ("min", "max") and node.args:
@@ -255,8 +371,18 @@ class Expressions:
 
     def expr(self, node):
         if isinstance(node, ast.Name):
+            if node.id in self.bounded:
+                fail(
+                    node,
+                    "A bounded list cannot escape or alias. Return a scalar, len(list), or an indexed element.",
+                )
             return self.lookup(node)
         if isinstance(node, ast.Constant):
+            if type(node.value) is str:
+                dtype = text(max(1, len(node.value)))
+                if not valid_type(dtype):
+                    fail(node, "Text constant exceeds the IR text capacity.")
+                return Ref(Const(dtype, node.value), dtype)
             try:
                 return literal(node.value)
             except ForgeError as exc:
@@ -266,7 +392,9 @@ class Expressions:
             if len(values) > MAX_ARGUMENTS:
                 fail(node, "Use fill and updates for long arrays.")
             return self.op(node, "pack", array(values[0].type, *shape), *values)
-        if isinstance(node, ast.ListComp) or (
+        if isinstance(node, ast.ListComp):
+            return self.comprehension(node)
+        if (
             isinstance(node, ast.BinOp)
             and isinstance(node.op, ast.Mult)
             and isinstance(node.left, ast.List)
@@ -275,6 +403,8 @@ class Expressions:
                 fail(node, "Only a single scalar may be repeated.")
             return self.fill(node)
         if isinstance(node, ast.Subscript):
+            if isinstance(node.slice, ast.Slice):
+                return self.sliced(node)
             _, owner, ix = self.index(node)
             return self.op(node, "get", owner.type.element, owner, *ix)
         if isinstance(node, ast.Call):
@@ -297,7 +427,12 @@ class Expressions:
                 left, right = self.expr(node.body), self.expr(node.orelse)
                 if left.type.shape:
                     fail(node, "Array selection may change aliases. Select individual elements.")
-                return self.op(node, "select", left.type, condition, left, right)
+                dtype = (
+                    text(max(left.type.width, right.type.width))
+                    if left.type.kind == right.type.kind == "Text"
+                    else left.type
+                )
+                return self.op(node, "select", dtype, condition, left, right)
             result = self.g.choose(
                 here(node), condition, lambda: self.expr(node.body), lambda: self.expr(node.orelse)
             )

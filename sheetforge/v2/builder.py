@@ -15,12 +15,14 @@ from .model import (
     Arg,
     Block,
     Branch,
+    Const,
     Edge,
     Function,
     Instruction,
     Port,
     Return,
     Type,
+    text,
 )
 from .rules import check_rule
 from .types import valid_scalar, valid_type
@@ -172,22 +174,76 @@ class Builder:
     def emit(self, origin, op, dtype, *args):
         return self.emit_many(origin, op, (dtype,), args)[0]
 
+    def coerce(self, ref, dtype, origin):
+        if ref.type == dtype:
+            return ref
+        if (
+            ref.type.kind == dtype.kind == "Text"
+            and not ref.type.shape
+            and not dtype.shape
+            and ref.type.width <= dtype.width
+        ):
+            return self.emit(origin, "text_capacity", dtype, ref)
+        raise ForgeError(
+            f"{origin} Assignment changes a type, shape or capacity. Declare a large enough fixed text capacity."
+        )
+
     def choose(self, origin, test, when_true, when_false):
-        """Lower a lazy value choice without speculating a faulting operand."""
+        """Lower a lazy choice; widen text capacity without evaluating inactive arms."""
         yes = self.new("yes", origin)
         no = self.new("no", origin)
         join = self.new("join", origin)
         self.branch(test, yes, no)
         self.current = yes
         left = when_true()
-        result = self.slot(left.type)
-        self.move((result,), (left,), origin)
-        self.jump(join)
+        if left.type.kind != "Text":
+            # Preserve the established numeric IR and register allocation order.
+            result = self.slot(left.type)
+            self.move((result,), (left,), origin)
+            self.jump(join)
+            self.current = no
+            self.move((result,), (when_false(),), origin)
+            self.jump(join)
+            self.current = join
+            return result
+        left_end = self.current
         self.current = no
-        self.move((result,), (when_false(),), origin)
-        self.jump(join)
+        right = when_false()
+        right_end = self.current
+        dtype = left.type
+        if (
+            left.type.kind == right.type.kind == "Text"
+            and not left.type.shape
+            and not right.type.shape
+        ):
+            dtype = text(max(left.type.width, right.type.width))
+        result = self.slot(dtype)
+        for block, ref in ((left_end, left), (right_end, right)):
+            self.current = block
+            self.move((result,), (self.coerce(ref, dtype, origin),), origin)
+            self.jump(join)
         self.current = join
         return result
+
+    def widen_returns(self, types):
+        for block in list(self.labels.values()):
+            if not isinstance(block.end, Return):
+                continue
+            self.current = block
+            refs = []
+            for arg, dtype in zip(block.end.args, types, strict=True):
+                actual = (
+                    self.types[arg]
+                    if type(arg) is str
+                    else arg.type
+                    if isinstance(arg, Const)
+                    else BOOL
+                    if type(arg) is bool
+                    else INT
+                )
+                refs.append(self.coerce(Ref(arg, actual), dtype, block.origin).arg)
+            block.end = Return(tuple(refs))
+        self.current = None
 
     def finish(self, outputs):
         # A loop with an unconditional return can leave an unused increment block.

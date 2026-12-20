@@ -42,7 +42,18 @@ def check_rule(inst: Instruction, args: tuple[Type, ...]) -> None:
         )
         return
     if op == "select":
-        require(args == (BOOL, dest, dest), "requires Bool and two values with the result type.")
+        text_choice = (
+            len(args) == 3
+            and args[0] == BOOL
+            and not dest.shape
+            and dest.kind == "Text"
+            and all(t.kind == "Text" and not t.shape for t in args[1:])
+            and dest.width == max(t.width for t in args[1:])
+        )
+        require(
+            args == (BOOL, dest, dest) or text_choice,
+            "requires Bool and compatible values with the result type.",
+        )
         return
     if op == "normalize":
         require(args == (INT, INT), "requires an integer index and extent.")
@@ -109,12 +120,35 @@ def check_rule(inst: Instruction, args: tuple[Type, ...]) -> None:
         result(text(a.size))
         return
     require(not a.shape, "requires scalar operands.")
-    if op in ARITHMETIC or op in ("neg", "abs"):
+    if op == "text_capacity":
+        require(
+            len(args) == 1
+            and a.kind == "Text"
+            and not dest.shape
+            and dest.kind == "Text"
+            and dest.width >= a.width,
+            "may only widen a scalar Text capacity.",
+        )
+    elif op == "text_concat":
+        require(
+            len(args) == 2 and all(t.kind == "Text" and not t.shape for t in args),
+            "requires scalar Text operands.",
+        )
+        result(text(sum(t.width for t in args)))
+    elif op == "character":
+        require(args == (INT,), "requires an Int character code.")
+        result(text(1))
+    elif op in ARITHMETIC or op in ("neg", "abs"):
         require(args == ((INT,) if op in ("neg", "abs") else (INT, INT)), "requires Int operands.")
         result(INT)
     elif op in ("eq", "ne", *ORDER):
         require(
-            args == (a, a) and (op in ("eq", "ne") or a.kind in ("Int", "Word")),
+            (args == (a, a) and (op in ("eq", "ne") or a.kind in ("Int", "Word")))
+            or (
+                op in ("eq", "ne")
+                and len(args) == 2
+                and all(t.kind == "Text" and not t.shape for t in args)
+            ),
             "requires equal scalar types. Ordering is numeric.",
         )
         result(BOOL)

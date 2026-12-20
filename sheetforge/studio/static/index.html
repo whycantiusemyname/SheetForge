@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>SheetForge · Python to Excel</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="/"
+        >Sheet<span>Forge</span><small>LOCAL STUDIO</small></a
+      >
+      <p>Python in. A living spreadsheet out.</p>
+      <a href="/legacy.xlsx">Explore v1 ↗</a>
+    </header>
+    <main>
+      <section class="intro">
+        <div>
+          <p class="eyebrow">NATIVE FORMULAS · ZERO RUNTIME</p>
+          <h1>Make your logic editable.</h1>
+        </div>
+        <p>
+          Compile a typed Python function into an ordinary workbook.<br />Change
+          its inputs in desktop Excel. Everything recalculates offline.
+        </p>
+      </section>
+      <div class="workspace">
+        <section class="editor">
+          <div class="toolbar">
+            <label for="example">SOURCE</label
+            ><select id="example" aria-label="Example"></select
+            ><button id="sync" type="button">Read signature</button>
+          </div>
+          <div class="code">
+            <pre id="lines" aria-hidden="true">1</pre>
+            <textarea
+              id="source"
+              spellcheck="false"
+              aria-label="Python source"
+            ></textarea>
+          </div>
+          <div class="editor-foot">
+            Typed Python subset · never executed as Python<span
+              id="position"
+            ></span>
+          </div>
+        </section>
+        <section class="controls">
+          <p class="eyebrow">01 / INPUTS</p>
+          <h2 id="function">Your function</h2>
+          <div id="inputs"></div>
+          <details>
+            <summary>Advanced export options</summary>
+            <label
+              >Block-visit budget
+              <input
+                id="steps"
+                type="number"
+                min="1"
+                max="4096"
+                placeholder="Static expansion" /></label
+            ><label
+              >Bitmap result
+              <input id="bitmap" placeholder="Optional result name"
+            /></label>
+            <p>
+              Use an explicit budget for input-dependent loops. It applies to
+              both the preview and Excel.
+            </p>
+          </details>
+          <div class="actions">
+            <button id="preview" type="button">Preview</button
+            ><button id="export" class="primary" type="button">
+              Compile XLSX ↓
+            </button>
+          </div>
+          <p id="busy" role="status"></p>
+          <a id="download" class="download" hidden>Download workbook ↓</a>
+          <div id="error" role="alert" hidden></div>
+          <div id="result" hidden>
+            <p class="eyebrow">02 / IR COMPUTATION RESULT</p>
+            <div id="status"></div>
+            <div id="outputs"></div>
+            <div id="metrics"></div>
+          </div>
+        </section>
+      </div>
+      <footer>
+        Source and inputs stay on this computer. Exported files contain native
+        formulas, not cached answers.<span>Code Olympics · Precision</span>
+      </footer>
+    </main>
+  </body>
+</html>

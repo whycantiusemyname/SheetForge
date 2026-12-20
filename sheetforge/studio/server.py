@@ -1,0 +1,283 @@
+"""Loopback-only local UI with bounded bodies, same-origin POST and temporary exports."""
+
+import argparse
+import json
+import re
+import secrets
+import threading
+from dataclasses import asdict
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from time import monotonic, perf_counter
+from urllib.parse import urlsplit
+
+from ..ir import ForgeError
+from ..v2.book import export
+from ..v2.diagnostics import cost, diagnostic
+from ..v2.plan import plan
+from ..v2.python import compile_python
+from ..v2.runtime import Machine
+
+ROOT = Path(__file__).resolve().parents[2]
+ASSETS = Path(__file__).parent / "static"
+MAX_BODY = 1_048_576
+EXAMPLES = {
+    "weighted": ("Weighted score", {}),
+    "routes": ("Shortest routes", {"steps": 1100}),
+    "qr_v1": ("QR code", {"bitmap": "matrix"}),
+    "diamond": ("Diamond outline", {"bitmap": "matrix"}),
+}
+
+
+def interface(module):
+    fn = next(f for f in module.functions if f.name == module.entry)
+
+    def port(p):
+        return {
+            "name": p.name,
+            "type": str(p.type),
+            "kind": p.type.kind,
+            "shape": p.type.shape,
+            "capacity": p.type.width,
+        }
+
+    return {
+        "name": fn.name,
+        "inputs": list(map(port, fn.inputs)),
+        "outputs": list(map(port, fn.outputs)),
+    }
+
+
+def compile_request(data, destination=None):
+    if type(data) is not dict or set(data) - {"source", "values", "steps", "bitmap"}:
+        raise ForgeError("Supply source, values and optional steps/bitmap fields.")
+    module = compile_python(data.get("source"))
+    values = data.get("values")
+    steps, bitmap = data.get("steps"), data.get("bitmap")
+    if bitmap is not None and (type(bitmap) is not str or len(bitmap) > 128):
+        raise ForgeError("Choose the name of a two-dimensional result for bitmap output.")
+    started = perf_counter()
+    # Export returns its own single plan: do not plan the same download twice.
+    grid = (
+        export(module, values, destination, bitmap=bitmap, steps=steps)
+        if destination
+        else plan(module, bitmap=bitmap, steps=steps)
+    )
+    result = Machine(module).run(values, **({"steps": steps} if steps is not None else {}))
+    return {
+        "interface": interface(module),
+        "status": result.status,
+        "outputs": result.outputs,
+        "steps": result.steps,
+        "work": result.work,
+        "fault": asdict(result.fault) if result.fault else None,
+        "cost": cost(grid),
+        "elapsed_s": round(perf_counter() - started, 4),
+    }
+
+
+class Studio(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, address):
+        if address[0] != "127.0.0.1":
+            raise ValueError("Studio binds only to 127.0.0.1.")
+        self.token = secrets.token_urlsafe(32)
+        self.work = threading.Lock()
+        self.exports = {}
+        self.guard = threading.Lock()
+        super().__init__(address, Handler)
+
+    @property
+    def origin(self):
+        return f"http://127.0.0.1:{self.server_port}"
+
+    def prune(self):
+        with self.guard:
+            old = [key for key, (_, at) in self.exports.items() if monotonic() - at > 1800]
+            old.extend(list(self.exports)[: max(0, len(self.exports) - 7)])
+            for key in set(old):
+                entry = self.exports.pop(key, None)
+                if entry:
+                    entry[0].cleanup()
+
+    def server_close(self):
+        super().server_close()
+        with self.guard:
+            for directory, _ in self.exports.values():
+                directory.cleanup()
+            self.exports.clear()
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(15)
+
+    def log_message(self, *_):
+        pass  # Never log pasted source or input values.
+
+    def send(self, status, body, mime="application/json; charset=utf-8", **headers):
+        if not isinstance(body, bytes):
+            body = json.dumps(body, ensure_ascii=True).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+        )
+        for key, value in headers.items():
+            self.send_header(key.replace("_", "-"), value)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def local(self):
+        return self.headers.get("Host") == urlsplit(self.server.origin).netloc and (
+            self.headers.get("Sec-Fetch-Site", "same-origin") in ("none", "same-origin")
+            or (
+                self.command == "GET"
+                and self.path == "/"
+                and self.headers.get("Sec-Fetch-Mode") == "navigate"
+            )
+        )
+
+    def do_GET(self):
+        if not self.local():
+            return self.send(403, {"error": "Use this studio's local address."})
+        path = urlsplit(self.path).path
+        files = {
+            "/": ("index.html", "text/html"),
+            "/app.js": ("app.js", "text/javascript"),
+            "/style.css": ("style.css", "text/css"),
+        }
+        if path in files:
+            name, mime = files[path]
+            return self.send(200, (ASSETS / name).read_bytes(), mime + "; charset=utf-8")
+        if path == "/api/config":
+            examples = []
+            for name, (title, options) in EXAMPLES.items():
+                base = ROOT / "examples" / "v2" / name
+                examples.append(
+                    {
+                        "id": name,
+                        "title": title,
+                        "source": base.with_suffix(".py").read_text("utf-8"),
+                        "values": json.loads(base.with_suffix(".json").read_text("utf-8")),
+                        **options,
+                    }
+                )
+            return self.send(200, {"token": self.server.token, "examples": examples})
+        if path == "/legacy.xlsx":
+            return self.send(
+                200,
+                (ROOT / "outputs/winter26-precision/SheetForge.xlsx").read_bytes(),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                Content_Disposition='attachment; filename="SheetForge-v1.xlsx"',
+            )
+        if re.fullmatch(r"/download/[a-f0-9]{32}", path):
+            self.server.prune()
+            with self.server.guard:
+                entry = self.server.exports.get(path.rsplit("/", 1)[-1])
+                blob = (Path(entry[0].name) / "workbook.xlsx").read_bytes() if entry else None
+            if blob is not None:
+                return self.send(
+                    200,
+                    blob,
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    Content_Disposition='attachment; filename="SheetForge.xlsx"',
+                )
+        self.send(404, {"error": "This resource is unavailable or the export has expired."})
+
+    def do_POST(self):
+        # Consume an accepted-size fixed body before a policy rejection. Closing
+        # a socket with an unread body can turn a useful 403 into a Windows RST.
+        if self.headers.get("Transfer-Encoding"):
+            self.close_connection = True
+            return self.send(415, {"error": "Send a fixed-length JSON request."})
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            size = 0
+        if not 0 < size <= MAX_BODY:
+            self.close_connection = True
+            return self.send(413, {"error": "Request must be 1–1048576 bytes."})
+        try:
+            raw = self.rfile.read(size)
+        except TimeoutError:
+            self.close_connection = True
+            return self.send(408, {"error": "The request body timed out."})
+        if len(raw) != size:
+            self.close_connection = True
+            return self.send(400, {"error": "The request body was incomplete."})
+        if (
+            not self.local()
+            or self.headers.get("Origin") != self.server.origin
+            or not secrets.compare_digest(
+                self.headers.get("X-SheetForge-Token", ""), self.server.token
+            )
+        ):
+            return self.send(403, {"error": "Compile from the studio's own local page."})
+        path = urlsplit(self.path).path
+        if path not in ("/api/inspect", "/api/preview", "/api/export"):
+            return self.send(404, {"error": "Unknown operation."})
+        if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
+            return self.send(415, {"error": "Send a fixed-length JSON request."})
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeError, RecursionError):
+            return self.send(400, {"error": "Provide valid UTF-8 JSON."})
+        if not self.server.work.acquire(blocking=False):
+            return self.send(409, {"error": "A compilation is running. Wait for it to finish."})
+        directory = None
+        try:
+            if path == "/api/inspect":
+                if type(data) is not dict or set(data) != {"source"}:
+                    raise ForgeError("Supply only the source field.")
+                result = interface(compile_python(data["source"]))
+            else:
+                if path == "/api/export":
+                    directory = TemporaryDirectory(prefix="sheetforge-studio-")
+                result = compile_request(
+                    data, Path(directory.name) / "workbook.xlsx" if directory else None
+                )
+                if directory:
+                    self.server.prune()
+                    key = secrets.token_hex(16)
+                    with self.server.guard:
+                        self.server.exports[key] = directory, monotonic()
+                    directory = None
+                    result["download"] = "/download/" + key
+            self.send(200, result)
+        except (ForgeError, OSError, UnicodeError, ValueError, RecursionError) as exc:
+            self.send(400, {"error": diagnostic(exc)})
+        except Exception:
+            self.send(500, {"error": "Internal compiler error. No new download was published."})
+        finally:
+            if directory:
+                directory.cleanup()
+            self.server.work.release()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=0)
+    args = parser.parse_args()
+    if not 0 <= args.port <= 65535:
+        parser.error("Choose a port in [0, 65535].")
+    try:
+        server = Studio(("127.0.0.1", args.port))
+    except OSError as exc:
+        parser.error(f"Cannot bind the local port: {exc}. Try --port 0 for a free port.")
+    with server:
+        print(f"SheetForge Studio: {server.origin}\nCtrl+C closes the local service.", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass

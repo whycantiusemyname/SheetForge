@@ -11,7 +11,7 @@ from ..export import publish_new
 from ..ir import ForgeError
 from ..views import BLUE, GREEN, INK, LIGHT, MUTED, WHITE, base, formula, header, highlight, styles
 from . import bitmap as pixels
-from .layout import FIRST_CALC, Plan, atom, elements
+from .layout import FIRST_CALC, Plan, TextValue, atom, elements
 from .lowering import EMPTY
 from .plan import plan
 from .types import bind
@@ -35,7 +35,13 @@ def _formulas(grid):
     run["C4"] = '"RETURNED"' if state == EMPTY else f'IF(Calc!{state}="","RETURNED",Calc!{state})'
     for region, value in zip(grid.outputs, grid.results, strict=True):
         for cell, v in zip(region.cells(), elements(value), strict=True):
-            body = f"Calc!{v}" if type(v) is str else atom(v)
+            body = (
+                (f"Calc!{v.value}" if v.reference else atom(v))
+                if isinstance(v, TextValue)
+                else f"Calc!{v}"
+                if type(v) is str
+                else atom(v)
+            )
             run[cell] = f'IF($C$4="RETURNED",{body},"")'
     for i, row in enumerate(grid.rows, FIRST_CALC):
         if row.value:
@@ -141,7 +147,17 @@ def _write(path, grid, initial, formulas):
                     run.set_row(legend, 22)
                 for offset in range(r.height):
                     row = r.first - 1 + offset
-                    name = p.name if r.height == 1 else f"{p.name}  [{offset}]"
+                    coords = [offset]
+                    if len(p.type.shape) > 2:
+                        value, coords = offset, []
+                        for extent in reversed(p.type.shape[:-1]):
+                            value, index = divmod(value, extent)
+                            coords.insert(0, index)
+                    name = (
+                        p.name if not p.type.shape else f"{p.name}  [{','.join(map(str, coords))}]"
+                    )
+                    if offset == 0 and len(p.type.shape) > 2:
+                        name += "  " + str(p.type)
                     run.write_string(row, 1, name, label)
                     run.set_row(row, 22)
                 if r.width + 4 < grid.width:

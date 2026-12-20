@@ -69,13 +69,19 @@ def compute(inst: Instruction, args: tuple):
         result = BINARY[op](*args)
     elif op in UNARY:
         result = UNARY[op](a)
+    elif op == "text_concat":
+        result = a + args[1]
+    elif op == "character":
+        if not 32 <= a <= 126:
+            raise Trap("ENCODING_ERROR", "chr requires a printable ASCII code in [32, 126].")
+        result = chr(a)
     elif op == "select":
         result = args[1] if a else args[2]
     elif op == "require":
         if not a:
             raise Trap("ASSERTION_FAILED", "A program precondition failed.")
         result = a
-    elif op == "cast":
+    elif op in ("cast", "text_capacity"):
         result = a
     elif op == "truncate":
         result = a & ((1 << t.width) - 1)

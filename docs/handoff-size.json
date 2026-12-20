@@ -1,0 +1,11 @@
+{
+  "baseline": "ea94592",
+  "baseline_nonblank_noncomment_lines": 10072,
+  "current_nonblank_noncomment_lines": 12348,
+  "net_nonblank_noncomment_lines": 2276,
+  "code_git_insertions": 2471,
+  "code_git_deletions": 78,
+  "baseline_files": 76,
+  "current_files": 89,
+  "counting": "Python nonblank lines excluding comment-only lines; HTML/CSS/JS block comments and comment-only lines removed. Git insertions/deletions include blank/comment lines."
+}

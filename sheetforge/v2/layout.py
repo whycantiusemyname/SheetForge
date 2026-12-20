@@ -1,6 +1,7 @@
 """Resource limits and worksheet coordinates for the static Excel target."""
 
 from dataclasses import dataclass
+from math import prod
 
 from ..ir import ForgeError
 from .formulas import a1
@@ -48,13 +49,13 @@ def regions(ports, first):
     result = []
     for p in ports:
         t = p.type
-        if (t.kind == "Text" and (t.shape or t.width > 40)) or len(t.shape) > 2:
+        if t.kind == "Text" and (t.shape or t.width > 128):
             raise Unsupported(
-                f"Static Excel supports numeric or Boolean arrays through rank 2 and "
-                f"scalar ASCII text up to 40 characters. {p.name} is {t}."
+                f"Static Excel supports numeric or Boolean arrays through rank 4 and "
+                f"scalar ASCII text up to 128 characters. {p.name} is {t}."
             )
-        height = t.shape[0] if t.shape else 1
-        width = t.shape[1] if len(t.shape) == 2 else 1
+        height = prod(t.shape[:-1]) if len(t.shape) >= 2 else t.shape[0] if t.shape else 1
+        width = t.shape[-1] if len(t.shape) >= 2 else 1
         if width > 64 or first + height > MAX_ROWS:
             raise BudgetExceeded(f"Region {p.name} exceeds the static worksheet dimensions.")
         result.append(Region(p, first, height, width))
@@ -98,7 +99,19 @@ class Plan:
         return max(7, *(r.width + 2 for r in (*self.inputs, *self.outputs)))
 
 
+@dataclass(frozen=True, slots=True)
+class TextValue:
+    """A text literal or a typed calculation-cell reference, never an ambiguous string."""
+
+    value: str
+    capacity: int
+    reference: bool = False
+
+
 def atom(arg):
+    if isinstance(arg, TextValue):
+        return arg.value if arg.reference else '"' + arg.value.replace('"', '""') + '"'
+
     if type(arg) is bool:
         return "TRUE()" if arg else "FALSE()"
     if type(arg) is int:
@@ -111,4 +124,4 @@ def elements(value):
 
 
 def symbolic(value):
-    return any(type(x) is str for x in elements(value))
+    return any(type(x) is str or isinstance(x, TextValue) and x.reference for x in elements(value))

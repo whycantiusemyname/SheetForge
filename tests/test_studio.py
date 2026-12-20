@@ -1,0 +1,130 @@
+"""Exercise the same HTTP entry points used by the local browser."""
+
+import http.client
+import json
+import threading
+import unittest
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+from sheetforge.studio.server import Studio
+from tests.test_handoff_features import TOTAL
+
+
+class StudioTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = Studio(("127.0.0.1", 0))
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+        cls.url = cls.server.origin
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.thread.join()
+        cls.server.server_close()
+
+    def request(self, path, data=None, **headers):
+        body = json.dumps(data).encode() if data is not None else None
+        if body:
+            headers = {
+                "Origin": self.url,
+                "Content-Type": "application/json",
+                "X-SheetForge-Token": self.server.token,
+                **headers,
+            }
+        request = Request(self.url + path, data=body, headers=headers)
+        try:
+            with urlopen(request, timeout=60) as response:
+                return response.status, response.headers, response.read()
+        except HTTPError as exc:
+            return exc.code, exc.headers, exc.read()
+
+    def test_assets_and_config_are_self_contained(self):
+        for path in ("/", "/app.js", "/style.css"):
+            status, headers, body = self.request(path)
+            self.assertEqual(status, 200)
+            self.assertIn("frame-ancestors 'none'", headers["Content-Security-Policy"])
+            self.assertGreater(len(body), 1000)
+        status, _, body = self.request("/api/config")
+        config = json.loads(body)
+        self.assertEqual(len(config["examples"]), 4)
+        self.assertEqual(config["token"], self.server.token)
+
+    def test_unknown_function_two_exports_and_edit_semantics(self):
+        status, _, body = self.request("/api/inspect", {"source": TOTAL})
+        self.assertEqual(status, 200)
+        self.assertEqual([p["name"] for p in json.loads(body)["inputs"]], ["prices", "threshold"])
+        links = []
+        for threshold, expected in ((10, 32), (20, 20), (21, 0)):
+            status, _, body = self.request(
+                "/api/export",
+                {"source": TOTAL, "values": {"prices": [8, 12, 20, 5], "threshold": threshold}},
+            )
+            self.assertEqual(status, 200, body)
+            result = json.loads(body)
+            self.assertEqual(result["outputs"], {"amount": expected})
+            self.assertEqual(result["cost"]["formulas"], 30)
+            links.append(result["download"])
+            status, headers, xlsx = self.request(result["download"])
+            self.assertEqual(status, 200)
+            self.assertTrue(xlsx.startswith(b"PK"))
+            self.assertIn("attachment", headers["Content-Disposition"])
+        self.assertEqual(len(set(links)), len(links))
+
+    def test_dangerous_or_invalid_source_has_no_download(self):
+        for source in (
+            "import os",
+            'def f():\n return __import__("os")',
+            "def f(a): return a",
+            "def f(:",
+        ):
+            status, _, body = self.request("/api/export", {"source": source, "values": {}})
+            self.assertEqual(status, 400)
+            self.assertNotIn("download", json.loads(body))
+        status, _, body = self.request(
+            "/api/export", {"source": TOTAL, "values": {"prices": [1, 2, 3, 4], "threshold": "bad"}}
+        )
+        self.assertEqual(status, 400)
+        self.assertNotIn("download", json.loads(body))
+
+    def test_assertion_failure_remains_exportable(self):
+        source = "def f(n:int):\n assert n>0\n return n"
+        status, _, body = self.request("/api/export", {"source": source, "values": {"n": 0}})
+        self.assertEqual(status, 200, body)
+        result = json.loads(body)
+        self.assertEqual(result["status"], "ASSERTION_FAILED")
+        self.assertIn("download", result)
+
+    def test_origins_tokens_and_path_traversal(self):
+        data = {"source": TOTAL}
+        self.assertEqual(self.request("/api/inspect", data, Origin="http://evil.example")[0], 403)
+        self.assertEqual(
+            self.request("/api/inspect", data, **{"X-SheetForge-Token": "wrong"})[0], 403
+        )
+        self.assertEqual(self.request("/api/config", **{"Host": "evil.example"})[0], 403)
+        self.assertEqual(self.request("/api/config", **{"Sec-Fetch-Site": "cross-site"})[0], 403)
+        self.assertEqual(self.request("/download/../server.py")[0], 404)
+        self.assertEqual(self.request("/../server.py")[0], 404)
+
+    def test_overlap_and_body_envelope(self):
+        self.server.work.acquire()
+        try:
+            self.assertEqual(self.request("/api/inspect", {"source": TOTAL})[0], 409)
+        finally:
+            self.server.work.release()
+        connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+        connection.putrequest("POST", "/api/inspect")
+        for key, value in {
+            "Origin": self.url,
+            "X-SheetForge-Token": self.server.token,
+            "Content-Type": "application/json",
+            "Content-Length": "1048577",
+        }.items():
+            connection.putheader(key, value)
+        connection.endheaders()
+        self.assertEqual(connection.getresponse().status, 413)
+        connection.close()
+        self.assertEqual(self.request("/api/inspect", {"source": " " * 40_000})[0], 400)
+        self.assertEqual(self.request("/api/inspect", {"source": TOTAL})[0], 200)

@@ -1,5 +1,6 @@
 """Symbolic values for static Excel. Every potentially partial operation carries a fault."""
 
+from dataclasses import dataclass
 from math import prod
 
 from ..ir import MAX_INT
@@ -13,6 +14,7 @@ from .layout import (
     MAX_WORK,
     BudgetExceeded,
     Row,
+    TextValue,
     Unsupported,
     atom,
     symbolic,
@@ -48,7 +50,9 @@ EMPTY = '""'
 def read(arg, env):
     if isinstance(arg, Const):
         if arg.type.kind == "Text":
-            raise Unsupported("The static Excel target does not implement text constants.")
+            if any(not 32 <= ord(c) <= 126 for c in arg.value):
+                raise Unsupported("Excel text constants must be printable ASCII.")
+            return TextValue(arg.value, arg.type.width)
         return arg.value
     return env[arg] if type(arg) is str else arg
 
@@ -58,8 +62,25 @@ def error_if(test, code):
 
 
 def zeros(t):
-    initial = False if t.element == BOOL else 0
+    initial = TextValue("", t.width) if t.kind == "Text" else False if t.element == BOOL else 0
     return Array(t.shape, (initial,) * t.size) if t.shape else initial
+
+
+@dataclass(slots=True)
+class PendingArray:
+    """A persistent write; materialize only at aggregate use or a control-flow join."""
+
+    base: object
+    index: object
+    value: object
+    depth: int
+
+    @property
+    def shape(self):
+        return self.base.shape
+
+    def offset(self, indices):
+        return self.base.offset(indices)
 
 
 class Lowering:
@@ -74,6 +95,7 @@ class Lowering:
         self.bounded_tests = set()
         self.common = {}
         self.lookup_ranges = {}
+        self.defer_writes = set()
 
     def bounds(self, value):
         if type(value) is str:
@@ -127,6 +149,14 @@ class Lowering:
                     f"IF(LEN({a})>={i},_xlfn.UNICODE(MID({a},{i},1))<128,TRUE())"
                     for i in range(1, t.width + 1)
                 ]
+                if t.width > 40:
+                    checks = [
+                        self.cell(
+                            "ASCII check",
+                            "IFERROR(AND(" + ",".join(checks[i : i + 16]) + "),FALSE())",
+                        )
+                        for i in range(0, len(checks), 16)
+                    ]
                 valid = (
                     f"IFERROR(AND(OR(ISTEXT({a}),ISBLANK({a})),LEN({a})<={t.width},"
                     + ",".join(checks)
@@ -137,7 +167,7 @@ class Lowering:
                     "input", f'IF({valid},{val},"")', error_if(f"NOT({valid})", "INPUT_ERROR")
                 )
                 self.text_sizes[ref] = t.width
-                return ref
+                return TextValue(ref, t.width, True)
             if t.kind == "Bool":
                 valid = f"ISLOGICAL({a})"
             else:
@@ -155,11 +185,23 @@ class Lowering:
             row = self.append("join status", status=f"IF({cond},{left},{right})")
             self.state = f"D{row}"
 
+    def materialize(self, value):
+        if not isinstance(value, PendingArray):
+            return value
+        base = self.materialize(value.base)
+        self.charge(len(base.data))
+        data = tuple(
+            self.cell("set", f"IF({atom(value.index)}={i},{atom(value.value)},{atom(old)})")
+            for i, old in enumerate(base.data)
+        )
+        return Array(base.shape, data)
+
     def select(self, cond, yes, no):
         if type(cond) is bool:
             return yes if cond else no
         if yes is no:
             return yes
+        yes, no = self.materialize(yes), self.materialize(no)
         if isinstance(yes, Array):
             self.charge(len(yes.data))
             data = tuple(self.select(cond, x, y) for x, y in zip(yes.data, no.data, strict=True))
@@ -167,6 +209,8 @@ class Lowering:
         if type(yes) is type(no) and yes == no:
             return yes
         result = self.cell("select", f"IF({cond},{atom(yes)},{atom(no)})")
+        if isinstance(yes, TextValue) and isinstance(no, TextValue):
+            return TextValue(result, max(yes.capacity, no.capacity), True)
         return self.mark(result, union(self.bounds(yes), self.bounds(no)))
 
     def offset(self, arr, indices):
@@ -203,23 +247,41 @@ class Lowering:
         self.lookup_ranges[id(arr)] = (arr, area)
         return area
 
-    def array_op(self, op, args, dtype):
+    def get_flat(self, arr, ix, dtype):
+        if isinstance(arr, PendingArray):
+            if type(ix) is int and type(arr.index) is int:
+                return arr.value if ix == arr.index else self.get_flat(arr.base, ix, dtype)
+            old = self.get_flat(arr.base, ix, dtype)
+            return self.mark(
+                self.cell(
+                    "read after write",
+                    f"IF({atom(ix)}={atom(arr.index)},{atom(arr.value)},{atom(old)})",
+                ),
+                limits(dtype),
+            )
+        if type(ix) is int:
+            return arr.data[ix]
+        if len(arr.data) > CHOOSE_LIMIT:
+            formula = f"INDEX({self.lookup_range(arr)},{ix}+1)"
+        else:
+            formula = f"CHOOSE({ix}+1,{','.join(map(atom, arr.data))})"
+        return self.mark(self.cell("get", formula), limits(dtype))
+
+    def array_op(self, op, args, dtype, *, defer=False):
         arr = args[0]
         write = op == "set"
         ix = self.offset(arr, args[1:-1] if write else args[1:])
-        if type(ix) is int:
-            if write:
-                return Array(arr.shape, arr.data[:ix] + (args[-1],) + arr.data[ix + 1 :])
-            return arr.data[ix]
         if not write:
-            if len(arr.data) > CHOOSE_LIMIT:
-                # offset already checked every axis. +1 converts to Excel's base.
-                formula = f"INDEX({self.lookup_range(arr)},{ix}+1)"
-                return self.mark(self.cell("get", formula), limits(dtype))
-            choices = ",".join(map(atom, arr.data))
-            return self.mark(self.cell("get", f"CHOOSE({ix}+1,{choices})"), limits(dtype))
-        # A write has one selector per element. Its cost is charged to the
-        # regular formula-row and work budgets, independent of CHOOSE's arity.
+            return self.get_flat(arr, ix, dtype)
+        if isinstance(arr, PendingArray) and arr.depth >= 8:
+            arr = self.materialize(arr)
+        if type(ix) is int and isinstance(arr, Array):
+            return Array(arr.shape, arr.data[:ix] + (args[-1],) + arr.data[ix + 1 :])
+        if defer:
+            return PendingArray(
+                arr, ix, args[-1], arr.depth + 1 if isinstance(arr, PendingArray) else 1
+            )
+        arr = self.materialize(arr)
         data = tuple(
             self.mark(self.cell("set", f"IF({ix}={k},{atom(args[-1])},{atom(old)})"), limits(dtype))
             for k, old in enumerate(arr.data)
@@ -228,19 +290,19 @@ class Lowering:
 
     def scalar(self, inst, args):
         op, t = inst.op, inst.results[0].type
-        if op in ("eq", "ne") and args[0] in self.text_sizes:
-            test = f"EXACT({args[0]},{args[1]})"
+        if op in ("eq", "ne") and isinstance(args[0], TextValue):
+            test = f"EXACT({atom(args[0])},{atom(args[1])})"
             return self.mark(self.cell(op, test if op == "eq" else f"NOT({test})"), (0, 1))
         if op == "length":
-            ref = args[0]
-            if ref not in self.text_sizes:
-                raise Unsupported("Use a direct scalar text input.")
-            return self.mark(self.cell(op, f"LEN({ref})"), (0, self.text_sizes[ref]))
+            value = args[0]
+            if not isinstance(value, TextValue):
+                raise Unsupported("Expected a typed scalar text value.")
+            return self.mark(self.cell(op, f"LEN({atom(value)})"), (0, value.capacity))
         if op == "codepoint":
-            ref, index = args
-            if ref not in self.text_sizes:
-                raise Unsupported("Use a direct scalar text input.")
-            ix = atom(index)
+            value, index = args
+            if not isinstance(value, TextValue):
+                raise Unsupported("Expected a typed scalar text value.")
+            ref, ix = atom(value), atom(index)
             bad = f"OR({ix}<0,{ix}>=LEN({ref}))"
             val = f"IF({bad},0,_xlfn.UNICODE(MID({ref},{ix}+1,1)))"
             return self.mark(self.cell(op, val, error_if(bad, "INDEX_ERROR")), (0, 127))
@@ -305,20 +367,38 @@ class Lowering:
         op = inst.op
         t = inst.results[0].type
         self.charge(t.size + len(args))
-        if t.kind == "Text" or op in ("encode_ascii", "decode_ascii"):
-            raise Unsupported(f"Static Excel does not yet lower text at {self.origin}.")
+        if (t.kind == "Text" and (t.shape or t.width > 128)) or op in (
+            "encode_ascii",
+            "decode_ascii",
+        ):
+            raise Unsupported(
+                f"Excel supports scalar text capacity up to 128; {op} is outside this text target at {self.origin}."
+            )
         try:
             if op in ("get", "set"):
-                return self.array_op(op, args, t)
+                return self.array_op(op, args, t, defer=id(inst) in self.defer_writes)
             if op == "select":
                 return self.select(*args)
+            if op == "text_capacity":
+                return TextValue(args[0].value, t.width, args[0].reference)
+            if op == "text_concat":
+                return TextValue(self.cell(op, f"{atom(args[0])}&{atom(args[1])}"), t.width, True)
+            if op == "character":
+                value = atom(args[0])
+                bad = f"OR({value}<32,{value}>126)"
+                ref = self.cell(
+                    op, f'IF({bad},"",_xlfn.UNICHAR({value}))', error_if(bad, "ENCODING_ERROR")
+                )
+                return TextValue(ref, 1, True)
             if op == "slice" and symbolic(args[-1]):
                 raise Unsupported(f"Static Excel needs a fixed slice start at {self.origin}.")
             # These operations only rearrange references or read declared extents.
             if op in ("fill", "pack", "extent", "slice", "concat", "transpose", "reshape"):
-                return compute(inst, args)[0]
+                return compute(inst, tuple(self.materialize(a) for a in args))[0]
             if not any(symbolic(a) for a in args):
-                return compute(inst, args)[0]
+                values = tuple(a.value if isinstance(a, TextValue) else a for a in args)
+                value = compute(inst, values)[0]
+                return TextValue(value, t.width) if t.kind == "Text" else value
             return self.scalar(inst, args)
         except (Trap, IndexError) as exc:
             code = exc.code if isinstance(exc, Trap) else "INDEX_ERROR"

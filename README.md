@@ -6,6 +6,33 @@ Code Olympics Winter Championship 2026 · **Precision**
 
 [Scan a QR code](outputs/winter26-precision/SheetForge-QR.xlsx) · [Change a route](outputs/winter26-precision/SheetForge-Routes.xlsx) · [Compare three inputs](examples/v2/weighted.py) · [Explore the typed IR](IR-V2.md) · [Step through binary search](outputs/winter26-precision/SheetForge.xlsx)
 
+## Open the local Studio
+
+```sh
+uv run --python 3.12 --with XlsxWriter==3.2.9 python -m sheetforge.studio
+```
+
+Open the printed `http://127.0.0.1:<port>` address. The default selects a free port; use `--port 11502` to request a fixed one. The service binds only to loopback and serves its own local HTML, CSS and JavaScript. It needs no frontend build, cloud account or model API.
+
+1. Choose **Weighted score**, **Shortest routes**, **QR code** or **Diamond outline**, or paste your own typed function.
+2. Click **Read signature** after changing the function signature. Fill scalar fields directly; vectors and higher-rank arrays use JSON. Text fields preserve literal text.
+3. **Preview** shows the **IR computation result**, run status, actual visits for these inputs and the input-independent Excel plan. **Compile XLSX** creates a fresh audited workbook and a download link.
+4. Close the service and open the downloaded file in desktop Excel. Edit the blue inputs to recalculate. A compiler error clears the previous preview and download link; a program assertion can still export a workbook whose inputs can be repaired in Excel.
+
+Advanced options hold the block-visit budget and the name of a two-dimensional bitmap result. Source locations use one-based lines and UTF-8 byte columns. Overlapping requests never replace a newer edit with an old result. Downloads expire after 30 minutes or when the service closes; at most eight temporary exports are retained. Keep the files you download.
+
+### Extended typed Python subset
+
+| Feature | Implemented scope |
+|---|---|
+| Vector expressions | `any` / `all` on nonempty fixed Int or Bool vectors; `reversed(vector)` loops; one-dimensional constant-bound slices with step 1; single-layer unfiltered comprehensions over a fixed vector or constant range (1–256 elements). Comprehension variables have their own scope. |
+| Text | Scalar ASCII inputs and outputs up to declared capacity 128; literals, case-sensitive equality, branch selection, concatenation, `chr` for printable ASCII and `ord(text[index])`. Use an annotated local such as `label: "Text<20>" = ""` when later assignments need more capacity. Concatenation adds the declared capacities; capacity changes are explicit in IR. |
+| Bounded lists | A local `out = []` integer stack, initialized once outside loops. `append`, `pop()`, `len` and live positive/negative indexing use a fixed buffer plus a live length. Capacity comes from statically bounded append sites, up to 65,536 elements and the usual planning limits. Unknown-capacity append loops, aliasing, escaping lists, nested/object elements and indexed `pop(i)` are rejected. Return scalars or indexed values; variable-length list returns are outside this first version. |
+| Rank 3–4 | Numeric and Boolean arrays flatten in row-major order: the last axis becomes columns and leading axes become rows. Row labels retain the leading coordinates and shape. The last axis still has a 64-column limit; bitmaps remain rank 2. |
+| Excel optimization | A dynamic write whose uses are only scalar reads in the same block stays deferred. The read compares coordinates and chooses the new or original value. Original index checks and first-error precedence remain active. Whole-array results and complex transfers keep the existing eager layout. |
+
+The generic 129-element update/read example uses **276 formulas instead of 404**, with **138 helper rows instead of 266**. The QR, routes and weighted examples retain **94,719**, **8,513** and **66** formulas respectively. These counts describe formulas, not timing guarantees. See [the handoff validation report](docs/HANDOFF-VALIDATION.md) for tested versions, evidence and explicit limits.
+
 ## Change a message and scan the result
 
 Open the [QR demo](outputs/winter26-precision/SheetForge-QR.xlsx) in desktop Excel with automatic calculation. Edit **Run!C8** and press Enter. Try `SheetForge`, `A` and `ABCDEFGHIJKLMNOPQ`. The chosen mask changes from 1 to 0 to 6. Scan the grid after each edit. Each symbol contains exactly the text in the cell.
@@ -52,9 +79,9 @@ python -m sheetforge.v2 examples/v2/weighted.sfir
 
 ### Where v2 stops
 
-The Python front end takes annotated functions and fixed-shape arrays. It does not implement floats, imports, dynamic list growth, recursion, arbitrary classes or Python exceptions. Every `Int` operation is checked against ±9,999,999. The worksheet reader needs explicit typed ranges on a single sheet. Unsupported formulas, coercions and external references are rejected.
+The Python front end takes annotated functions and fixed-shape arrays. It does not implement floats, imports, unbounded list growth, recursion, arbitrary classes or Python exceptions. Local integer lists with statically inferred capacity are supported as described above. Every `Int` operation is checked against ±9,999,999. The worksheet reader needs explicit typed ranges on a single sheet. Unsupported formulas, coercions and external references are rejected.
 
-The Excel target handles numeric and Boolean scalars, vectors and matrices, plus direct ASCII text inputs of capacity at most 40. Larger dynamic reads use `INDEX`. A dynamic write can cost one formula per element. Input-dependent loops can use an explicit budget of 1–4,096 block visits. Workbook size and planning limits still apply. Text outputs and unbounded execution are unsupported. See [the Excel limits](IR-V2.md#excel-target-limits) and [the control-flow tests](tests/test_v2_bounded.py).
+The Excel target handles numeric and Boolean scalars and arrays through rank 4, plus scalar ASCII text inputs and outputs of capacity at most 128. Larger dynamic reads use `INDEX`. A dynamic write can still cost one formula per element when an aggregate or control-flow transfer needs the full array. Input-dependent loops can use an explicit budget of 1–4,096 block visits. Workbook size and planning limits still apply. General Unicode output and unbounded execution are outside this Excel target. See [the Excel limits](IR-V2.md#excel-target-limits) and [the control-flow tests](tests/test_v2_bounded.py).
 
 ## Trace a dynamic loop in v1
 
@@ -178,4 +205,4 @@ The portable evaluator is deliberately limited to formulas emitted here. It cann
 
 ## AI disclosure
 
-The entrant proposed compiling Python through a common intermediate representation into native Excel formulas, requested a second input from worksheet formulas, and selected QR encoding as a minimum expressiveness test. OpenAI Codex helped design the IR, implemented the compiler, fixtures, tests and documentation, ran local checks and fixed discrepancies. No AI model runs in the compiler or workbook. The entrant is responsible for reviewing and explaining the submitted code.
+The entrant proposed compiling Python through a common intermediate representation into native Excel formulas, requested a second input from worksheet formulas, and selected QR encoding as a minimum expressiveness test. OpenAI Codex helped design the IR, implemented the compiler, fixtures, tests and documentation, ran local checks and fixed discrepancies. The local Studio, typed text/vector/list extensions, high-rank layout and subsequent acceptance checks were developed with an OpenAI GPT-6 Astra assistant at Ultra reasoning effort, using local Windows development and test sessions. No AI model runs in the compiler or workbook. The entrant is responsible for reviewing and explaining the submitted code.

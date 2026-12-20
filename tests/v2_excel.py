@@ -13,7 +13,13 @@ def _matrix(value):
     if not isinstance(value, list):
         return value
     if isinstance(value[0], list):
-        return tuple(map(tuple, value))
+
+        def rows(v):
+            if not isinstance(v[0], list):
+                return [tuple(v)]
+            return [r for child in v for r in rows(child)]
+
+        return tuple(rows(value))
     return tuple((v,) for v in value)
 
 
@@ -84,7 +90,14 @@ def _check_exported(app, root, name, module, edits, *, steps=None):
         for i, data in enumerate(edits):
             if i:
                 for region in grid.inputs:
-                    page.Range(region.span).Value2 = _matrix(data[region.port.name])
+                    value = data[region.port.name]
+                    if (
+                        region.port.type.kind == "Text"
+                        and isinstance(value, str)
+                        and value.startswith("'")
+                    ):
+                        value = "'" + value
+                    page.Range(region.span).Value2 = _matrix(value)
             result = machine.run(data) if steps is None else machine.run(data, steps=steps)
             total_steps += result.steps
             failures += result.status != "RETURNED"
@@ -205,6 +218,10 @@ def check_export(app, root):
         ),
     ]:
         details.append(_check_exported(app, root, name, compile_python(source), edits))
+    from .handoff_native import cases as handoff_cases
+
+    for name, source, edits in handoff_cases():
+        details.append(_check_exported(app, root, "handoff_" + name, compile_python(source), edits))
     for name, module, limit, edits in native_cases():
         details.append(_check_exported(app, root, name, module, edits, steps=limit))
     return {

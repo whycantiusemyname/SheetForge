@@ -1,0 +1,572 @@
+{
+  "source_sha256": "810a597bf666d1ac3b6f5b6aa526bb170dbf0b00b48c12a44c6c282e5a60bec0",
+  "python": "3.12.10",
+  "xlsxwriter": "3.2.9",
+  "seed": 20261219,
+  "extended": true,
+  "portable": {
+    "tests": 142,
+    "passed": true,
+    "skipped": 0
+  },
+  "Excel": {
+    "engine": "Microsoft Excel 16.0 build 20625",
+    "v2_imports": {
+      "runs": 320,
+      "by_program": {
+        "balances": 64,
+        "guarded": 64,
+        "histogram": 64,
+        "transpose": 64,
+        "weighted": 64
+      }
+    },
+    "v2_exports": {
+      "workbooks": 43,
+      "runs": 713,
+      "fault_cases": 77,
+      "reference_steps": 24805,
+      "files": [
+        {
+          "program": "balances_python",
+          "runs": 38,
+          "fault_cases": 5,
+          "reference_steps": 399,
+          "formulas": 19
+        },
+        {
+          "program": "balances_sheet",
+          "runs": 38,
+          "fault_cases": 5,
+          "reference_steps": 34,
+          "formulas": 19
+        },
+        {
+          "program": "balances_ir",
+          "runs": 38,
+          "fault_cases": 5,
+          "reference_steps": 300,
+          "formulas": 19
+        },
+        {
+          "program": "guarded_python",
+          "runs": 35,
+          "fault_cases": 0,
+          "reference_steps": 105,
+          "formulas": 11
+        },
+        {
+          "program": "guarded_sheet",
+          "runs": 35,
+          "fault_cases": 0,
+          "reference_steps": 105,
+          "formulas": 11
+        },
+        {
+          "program": "guarded_ir",
+          "runs": 35,
+          "fault_cases": 0,
+          "reference_steps": 70,
+          "formulas": 11
+        },
+        {
+          "program": "transpose_python",
+          "runs": 32,
+          "fault_cases": 0,
+          "reference_steps": 992,
+          "formulas": 25
+        },
+        {
+          "program": "transpose_sheet",
+          "runs": 32,
+          "fault_cases": 0,
+          "reference_steps": 32,
+          "formulas": 25
+        },
+        {
+          "program": "transpose_ir",
+          "runs": 32,
+          "fault_cases": 0,
+          "reference_steps": 32,
+          "formulas": 25
+        },
+        {
+          "program": "histogram_python",
+          "runs": 36,
+          "fault_cases": 2,
+          "reference_steps": 522,
+          "formulas": 85
+        },
+        {
+          "program": "histogram_sheet",
+          "runs": 32,
+          "fault_cases": 0,
+          "reference_steps": 800,
+          "formulas": 48
+        },
+        {
+          "program": "histogram_ir",
+          "runs": 36,
+          "fault_cases": 3,
+          "reference_steps": 516,
+          "formulas": 57
+        },
+        {
+          "program": "weighted_python",
+          "runs": 32,
+          "fault_cases": 0,
+          "reference_steps": 1964,
+          "formulas": 66
+        },
+        {
+          "program": "weighted_sheet",
+          "runs": 32,
+          "fault_cases": 0,
+          "reference_steps": 96,
+          "formulas": 66
+        },
+        {
+          "program": "weighted_ir",
+          "runs": 32,
+          "fault_cases": 0,
+          "reference_steps": 851,
+          "formulas": 87
+        },
+        {
+          "program": "comparison_edges",
+          "runs": 5,
+          "fault_cases": 1,
+          "reference_steps": 5,
+          "formulas": 12
+        },
+        {
+          "program": "prefix",
+          "runs": 8,
+          "fault_cases": 3,
+          "reference_steps": 64,
+          "formulas": 37
+        },
+        {
+          "program": "enumerate",
+          "runs": 4,
+          "fault_cases": 1,
+          "reference_steps": 140,
+          "formulas": 39
+        },
+        {
+          "program": "matrix",
+          "runs": 12,
+          "fault_cases": 6,
+          "reference_steps": 12,
+          "formulas": 38
+        },
+        {
+          "program": "bits",
+          "runs": 16,
+          "fault_cases": 9,
+          "reference_steps": 16,
+          "formulas": 37
+        },
+        {
+          "program": "guards",
+          "runs": 16,
+          "fault_cases": 3,
+          "reference_steps": 32,
+          "formulas": 18
+        },
+        {
+          "program": "literal_fault",
+          "runs": 3,
+          "fault_cases": 1,
+          "reference_steps": 8,
+          "formulas": 8
+        },
+        {
+          "program": "handoff_any_all",
+          "runs": 3,
+          "fault_cases": 0,
+          "reference_steps": 51,
+          "formulas": 18
+        },
+        {
+          "program": "handoff_reverse",
+          "runs": 2,
+          "fault_cases": 0,
+          "reference_steps": 24,
+          "formulas": 17
+        },
+        {
+          "program": "handoff_comprehension",
+          "runs": 3,
+          "fault_cases": 1,
+          "reference_steps": 3,
+          "formulas": 19
+        },
+        {
+          "program": "handoff_stack",
+          "runs": 4,
+          "fault_cases": 0,
+          "reference_steps": 96,
+          "formulas": 66
+        },
+        {
+          "program": "handoff_empty_stack",
+          "runs": 5,
+          "fault_cases": 2,
+          "reference_steps": 15,
+          "formulas": 13
+        },
+        {
+          "program": "handoff_update",
+          "runs": 6,
+          "fault_cases": 2,
+          "reference_steps": 6,
+          "formulas": 276
+        },
+        {
+          "program": "handoff_text_identity",
+          "runs": 11,
+          "fault_cases": 0,
+          "reference_steps": 11,
+          "formulas": 14
+        },
+        {
+          "program": "handoff_text_concat",
+          "runs": 15,
+          "fault_cases": 6,
+          "reference_steps": 15,
+          "formulas": 13
+        },
+        {
+          "program": "handoff_text_select",
+          "runs": 2,
+          "fault_cases": 0,
+          "reference_steps": 2,
+          "formulas": 9
+        },
+        {
+          "program": "handoff_text_branch",
+          "runs": 2,
+          "fault_cases": 0,
+          "reference_steps": 4,
+          "formulas": 5
+        },
+        {
+          "program": "handoff_text_annotations",
+          "runs": 3,
+          "fault_cases": 0,
+          "reference_steps": 9,
+          "formulas": 8
+        },
+        {
+          "program": "handoff_rank3",
+          "runs": 2,
+          "fault_cases": 0,
+          "reference_steps": 2,
+          "formulas": 28
+        },
+        {
+          "program": "handoff_rank4",
+          "runs": 1,
+          "fault_cases": 0,
+          "reference_steps": 1,
+          "formulas": 13
+        },
+        {
+          "program": "handoff_unfamiliar",
+          "runs": 4,
+          "fault_cases": 0,
+          "reference_steps": 92,
+          "formulas": 30
+        },
+        {
+          "program": "euclid",
+          "runs": 7,
+          "fault_cases": 3,
+          "reference_steps": 47,
+          "formulas": 34
+        },
+        {
+          "program": "early",
+          "runs": 9,
+          "fault_cases": 1,
+          "reference_steps": 110,
+          "formulas": 186
+        },
+        {
+          "program": "nested_calls",
+          "runs": 16,
+          "fault_cases": 9,
+          "reference_steps": 197,
+          "formulas": 476
+        },
+        {
+          "program": "gather",
+          "runs": 8,
+          "fault_cases": 2,
+          "reference_steps": 8,
+          "formulas": 403
+        },
+        {
+          "program": "routes",
+          "runs": 19,
+          "fault_cases": 2,
+          "reference_steps": 14611,
+          "formulas": 8513
+        },
+        {
+          "program": "routes_limit",
+          "runs": 5,
+          "fault_cases": 2,
+          "reference_steps": 2399,
+          "formulas": 8214
+        },
+        {
+          "program": "scatter",
+          "runs": 7,
+          "fault_cases": 3,
+          "reference_steps": 7,
+          "formulas": 325
+        }
+      ]
+    },
+    "runs": 594,
+    "executed_steps": 8153,
+    "workbooks": 37,
+    "edit_count_timed": 509,
+    "median_open_ms": 166.16,
+    "median_edit_ms": 35.11,
+    "files": [
+      {
+        "program": "gcd",
+        "formulas": 3909,
+        "bytes": 55148,
+        "open_ms": 212.19
+      },
+      {
+        "program": "gcd_limit",
+        "formulas": 279,
+        "bytes": 14526,
+        "open_ms": 166.16
+      },
+      {
+        "program": "gcd_exact",
+        "formulas": 309,
+        "bytes": 14870,
+        "open_ms": 113.35
+      },
+      {
+        "program": "lower_bound",
+        "formulas": 6137,
+        "bytes": 79370,
+        "open_ms": 308.75
+      },
+      {
+        "program": "search_exact",
+        "formulas": 826,
+        "bytes": 21648,
+        "open_ms": 157.58
+      },
+      {
+        "program": "search_limit",
+        "formulas": 779,
+        "bytes": 21131,
+        "open_ms": 121.19
+      },
+      {
+        "program": "stalled",
+        "formulas": 1042,
+        "bytes": 24091,
+        "open_ms": 140.47
+      },
+      {
+        "program": "guard",
+        "formulas": 139,
+        "bytes": 12832,
+        "open_ms": 150.51
+      },
+      {
+        "program": "signed",
+        "formulas": 158,
+        "bytes": 13023,
+        "open_ms": 161.08
+      },
+      {
+        "program": "limits",
+        "formulas": 123,
+        "bytes": 12484,
+        "open_ms": 168.08
+      },
+      {
+        "program": "index_first",
+        "formulas": 163,
+        "bytes": 13252,
+        "open_ms": 167.77
+      },
+      {
+        "program": "division_first",
+        "formulas": 163,
+        "bytes": 13257,
+        "open_ms": 200.19
+      },
+      {
+        "program": "predicate",
+        "formulas": 304,
+        "bytes": 14658,
+        "open_ms": 120.81
+      },
+      {
+        "program": "two_arrays",
+        "formulas": 115,
+        "bytes": 12417,
+        "open_ms": 119.68
+      },
+      {
+        "program": "constant",
+        "formulas": 50,
+        "bytes": 10711,
+        "open_ms": 174.02
+      },
+      {
+        "program": "last_fault",
+        "formulas": 74,
+        "bytes": 11638,
+        "open_ms": 165.26
+      },
+      {
+        "program": "sum_vector",
+        "formulas": 2455,
+        "bytes": 39928,
+        "open_ms": 222.64
+      },
+      {
+        "program": "inversions",
+        "formulas": 3268,
+        "bytes": 48779,
+        "open_ms": 274.19
+      },
+      {
+        "program": "rotate",
+        "formulas": 146,
+        "bytes": 12767,
+        "open_ms": 168.94
+      },
+      {
+        "program": "tree_4",
+        "formulas": 159,
+        "bytes": 13269,
+        "open_ms": 156.67
+      },
+      {
+        "program": "tree_15",
+        "formulas": 115,
+        "bytes": 12380,
+        "open_ms": 167.02
+      },
+      {
+        "program": "tree_32",
+        "formulas": 205,
+        "bytes": 14265,
+        "open_ms": 181.68
+      },
+      {
+        "program": "tree_40",
+        "formulas": 148,
+        "bytes": 13090,
+        "open_ms": 112.44
+      },
+      {
+        "program": "tree_49",
+        "formulas": 163,
+        "bytes": 13468,
+        "open_ms": 169.12
+      },
+      {
+        "program": "tree_62",
+        "formulas": 139,
+        "bytes": 12977,
+        "open_ms": 121.77
+      },
+      {
+        "program": "tree_66",
+        "formulas": 121,
+        "bytes": 12661,
+        "open_ms": 153.2
+      },
+      {
+        "program": "tree_79",
+        "formulas": 143,
+        "bytes": 13164,
+        "open_ms": 166.43
+      },
+      {
+        "program": "tree_89",
+        "formulas": 249,
+        "bytes": 15052,
+        "open_ms": 177.87
+      },
+      {
+        "program": "tree_95",
+        "formulas": 203,
+        "bytes": 14186,
+        "open_ms": 158.2
+      },
+      {
+        "program": "tree_113",
+        "formulas": 161,
+        "bytes": 13416,
+        "open_ms": 152.49
+      },
+      {
+        "program": "tree_184",
+        "formulas": 174,
+        "bytes": 13702,
+        "open_ms": 162.06
+      },
+      {
+        "program": "four_vectors",
+        "formulas": 531,
+        "bytes": 20765,
+        "open_ms": 180.26
+      },
+      {
+        "program": "single_line",
+        "formulas": 139,
+        "bytes": 12541,
+        "open_ms": 152.82
+      },
+      {
+        "program": "nested_guard",
+        "formulas": 269,
+        "bytes": 14976,
+        "open_ms": 162.62
+      },
+      {
+        "program": "all_writers",
+        "formulas": 15425,
+        "bytes": 194072,
+        "open_ms": 342.37
+      },
+      {
+        "program": "unicode",
+        "formulas": 85,
+        "bytes": 12000,
+        "open_ms": 200.96
+      },
+      {
+        "program": "long_loop",
+        "formulas": 24637,
+        "bytes": 277945,
+        "open_ms": 1131.11
+      }
+    ]
+  },
+  "Calc": {
+    "engine": "LibreOffice 26.2.3.2 70e089b17412e4cb7773e41413306b17a2328c34",
+    "workbooks": 53,
+    "runs": 53,
+    "executed_steps": 1400
+  },
+  "passed": true,
+  "elapsed_s": 224.33
+}

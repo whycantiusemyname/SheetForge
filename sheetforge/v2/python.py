@@ -6,7 +6,7 @@ from ..ir import MAX_INT, ForgeError
 from .builder import Builder, Ref, literal
 from .model import BOOL, INT, Module, Port, Return
 from .pyexpr import Expressions, fixed, range_args
-from .pyparse import fail, here, read, signature, upper_bounds
+from .pyparse import _dtype, fail, here, read, signature, upper_bounds
 from .verify import verify
 
 
@@ -38,6 +38,7 @@ def _partition(aliases):
 class _Function(Expressions):
     def __init__(self, fn, functions, main):
         inputs, self.returns = signature(fn)
+        self.declared_returns = self.returns is not None
         super().__init__(Builder(fn.name, inputs, here(fn)), functions)
         self.fn = fn
         self.main = main
@@ -63,6 +64,7 @@ class _Function(Expressions):
                 "result" if i == 0 else f"result{i + 1}" for i in range(len(self.returns))
             ]
         outputs = tuple(Port(name, t) for name, t in zip(self.names, self.returns, strict=True))
+        self.g.widen_returns(self.returns)
         return self.g.finish(outputs)
 
     def values(self, node):
@@ -88,14 +90,18 @@ class _Function(Expressions):
             self.locals[n]: token for n, token in self.aliases.items() if not n.startswith("$")
         }
         slots = []
+        sources = []
         for target, ref in zip(targets, refs, strict=True):
             name = target.id
+            if name in self.bounded:
+                fail(target, "A bounded list cannot be rebound or used as an iterator target.")
             if name not in self.locals:
                 self.locals[name] = self.g.slot(ref.type, name)
             slots.append(self.locals[name])
+            sources.append(self.g.coerce(ref, self.locals[name].type, here(node)))
             if ref.type.shape:
                 self.aliases[name] = identities.get(ref, object())
-        self.g.move(slots, refs, here(node))
+        self.g.move(slots, sources, here(node))
 
     def write(self, node, access, value):
         name, owner, indices = access
@@ -109,6 +115,26 @@ class _Function(Expressions):
         self.g.move([self.locals[n] for n in aliases], [changed] * len(aliases), here(node))
 
     def assign(self, node):
+        if isinstance(node, ast.AnnAssign):
+            if (
+                not isinstance(node.target, ast.Name)
+                or node.target.id in self.locals
+                or node.value is None
+            ):
+                fail(node, "Declare a new named local with an initial value.")
+            dtype = _dtype(node.annotation)
+            value = self.g.coerce(self.expr(node.value), dtype, here(node))
+            self.bind(node, [node.target], [value])
+            return
+        if (
+            isinstance(node, ast.Assign)
+            and len(node.targets) == 1
+            and isinstance(node.targets[0], ast.Name)
+            and isinstance(node.value, ast.List)
+            and not node.value.elts
+        ):
+            self.create_list(node, node.targets[0].id)
+            return
         if isinstance(node, ast.AugAssign):
             target = node.target
             if isinstance(target, ast.Subscript):
@@ -156,7 +182,22 @@ class _Function(Expressions):
         elif self.names != names:
             self.names = []
         if self.returns is not None and self.returns != types:
-            fail(node, "Result types disagree with an annotation or earlier return.")
+            if len(self.returns) != len(types):
+                fail(node, "Result arity disagrees with an earlier return.")
+            unified = []
+            for prior, current in zip(self.returns, types, strict=True):
+                if prior == current:
+                    unified.append(prior)
+                elif (
+                    prior.kind == current.kind == "Text"
+                    and not prior.shape
+                    and not current.shape
+                    and (not self.declared_returns or current.width <= prior.width)
+                ):
+                    unified.append(type(prior)("Text", max(prior.width, current.width)))
+                else:
+                    fail(node, "Result types disagree with an annotation or earlier return.")
+            types = tuple(unified)
         self.returns = types
         self.g.end(Return(tuple(r.arg for r in refs)))
 
@@ -208,7 +249,10 @@ class _Function(Expressions):
                 ):
                     fail(it, "Only a literal strict=True or strict=False is allowed on zip.")
                 strict = key.value.value
-        args = it.args if unpack else [it]
+        reverse = name == "reversed" and name not in self.functions
+        if reverse and (len(it.args) != 1 or it.keywords):
+            fail(it, "Use reversed(vector) with one positional argument.")
+        args = it.args if unpack or reverse else [it]
         vectors = tuple(self.expr(arg) for arg in args)
         if any(len(v.type.shape) != 1 for v in vectors):
             fail(it, "Iterate over one-dimensional arrays or a range.")
@@ -273,8 +317,18 @@ class _Function(Expressions):
         self.g.current = body
         if counted:
             # Fetch on each visit so writes through aliases affect later elements.
+            index = counter
+            it = node.iter
+            if (
+                isinstance(it, ast.Call)
+                and isinstance(it.func, ast.Name)
+                and it.func.id == "reversed"
+                and "reversed" not in self.functions
+            ):
+                last = self.op(it, "sub", INT, stop, literal(1))
+                index = self.op(it, "sub", INT, last, counter)
             values = tuple(
-                counter if v is None else self.op(node.iter, "get", v.type.element, v, counter)
+                counter if v is None else self.op(node.iter, "get", v.type.element, v, index)
                 for v in sources
             )
             self.bind(node, targets, values)
@@ -307,12 +361,19 @@ class _Function(Expressions):
         for node in nodes:
             if self.g.current is None:
                 fail(node, "Remove unreachable statements.")
-            if isinstance(node, (ast.Assign, ast.AugAssign)):
+            if isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
                 self.assign(node)
                 if bounds:
                     for name in ast.walk(node):
                         if isinstance(name, ast.Name) and isinstance(name.ctx, ast.Store):
                             bounds.pop(name.id, None)
+            elif (
+                isinstance(node, ast.Expr)
+                and isinstance(node.value, ast.Call)
+                and isinstance(node.value.func, ast.Attribute)
+            ):
+                self.list_call(node.value)
+                bounds.clear()
             elif isinstance(node, ast.Return):
                 self.returned(node)
             elif isinstance(node, ast.Assert):
