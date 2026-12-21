@@ -4,7 +4,9 @@
 
 Code Olympics Winter Championship 2026 · **Precision**
 
-[Scan a QR code](outputs/winter26-precision/SheetForge-QR.xlsx) · [Change a route](outputs/winter26-precision/SheetForge-Routes.xlsx) · [Compare three inputs](examples/v2/weighted.py) · [Explore the typed IR](IR-V2.md) · [Step through binary search](outputs/winter26-precision/SheetForge.xlsx)
+**30-second check** · [Download the QR workbook](https://raw.githubusercontent.com/whycantiusemyname/SheetForge/main/outputs/winter26-precision/SheetForge-QR.xlsx) and open it in desktop Excel with automatic calculation. Scan the grid to open the Winter Championship site. Change **Run!C8** to `A` and watch the mask change from 2 to 5. Clear the cell to remove the grid, then restore the URL.
+
+[Change a route](outputs/winter26-precision/SheetForge-Routes.xlsx) · [Compare three inputs](examples/v2/weighted.py) · [Explore the typed IR](IR-V2.md) · [Step through binary search](outputs/winter26-precision/SheetForge.xlsx)
 
 ## Open the local Studio
 
@@ -19,7 +21,7 @@ Open the printed `http://127.0.0.1:<port>` address. The default selects a free p
 3. **Preview** shows the **IR computation result**, run status, actual visits for these inputs and the input-independent Excel plan. **Compile XLSX** creates a fresh audited workbook and a download link.
 4. Close the service and open the downloaded file in desktop Excel. Edit the blue inputs to recalculate. A compiler error clears the previous preview and download link; a program assertion can still export a workbook whose inputs can be repaired in Excel.
 
-Advanced options hold the block-visit budget and the name of a two-dimensional bitmap result. Source locations use one-based lines and UTF-8 byte columns. Overlapping requests never replace a newer edit with an old result. Downloads expire after 30 minutes or when the service closes; at most eight temporary exports are retained. Keep the files you download.
+Advanced options set the block-visit budget, helper row limit and bitmap output. The row limit defaults to 240,000 and can be set to 1–400,000. Larger workbooks require more memory. Source locations use one-based lines and UTF-8 byte columns. Overlapping requests never replace a newer edit with an old result. Downloads expire after 30 minutes or when the service closes; at most eight temporary exports are retained. Keep the files you download.
 
 ### Extended typed Python subset
 
@@ -31,22 +33,22 @@ Advanced options hold the block-visit budget and the name of a two-dimensional b
 | Rank 3–4 | Numeric and Boolean arrays flatten in row-major order: the last axis becomes columns and leading axes become rows. Row labels retain the leading coordinates and shape. The last axis still has a 64-column limit; bitmaps remain rank 2. |
 | Excel optimization | A dynamic write whose uses are only scalar reads in the same block stays deferred. The read compares coordinates and chooses the new or original value. Original index checks and first-error precedence remain active. Whole-array results and complex transfers keep the existing eager layout. |
 
-The generic 129-element update/read example uses **276 formulas instead of 404**, with **138 helper rows instead of 266**. The QR, routes and weighted examples retain **94,719**, **8,513** and **66** formulas respectively. These counts describe formulas, not timing guarantees. See [the handoff validation report](docs/HANDOFF-VALIDATION.md) for tested versions, evidence and explicit limits.
+The generic 129-element update/read example uses **276 formulas instead of 404**, with **138 helper rows instead of 266**. The championship QR, routes and weighted examples use **220,258**, **8,513** and **66** formulas respectively. These counts describe formulas, not timing guarantees. See [the earlier validation report](docs/HANDOFF-VALIDATION.md) for tested versions, evidence and explicit limits.
 
 ## Change a message and scan the result
 
-Open the [QR demo](outputs/winter26-precision/SheetForge-QR.xlsx) in desktop Excel with automatic calculation. Edit **Run!C8** and press Enter. Try `SheetForge`, `A` and `ABCDEFGHIJKLMNOPQ`. The chosen mask changes from 1 to 0 to 6. Scan the grid after each edit. Each symbol contains exactly the text in the cell.
+Open the [QR demo](outputs/winter26-precision/SheetForge-QR.xlsx) in desktop Excel with automatic calculation. Edit **Run!C8** and press Enter. Try `https://codeolympics.com/winter-2026/` and `https://codeolympics.com/winter-2026/brief/`. Include the scheme so a scanner can offer to open the link. Scan the grid after each edit. Each symbol contains exactly the text in the cell.
 
 ![The Excel print view shows the editable message, the chosen mask and the calculated grid.](docs/qr-excel.png)
 
-The example accepts **1–17 printable ASCII characters**. Enter a leading apostrophe twice to store one literal apostrophe. An empty or invalid input clears the old grid. Restore a valid message to recalculate. On **Details**, compare the eight penalties in C36:C43 and inspect the 26 codewords in C45:C70. On **Calc**, select a formula and follow its source position.
+The example accepts **1–53 printable ASCII characters** in Version 3-L byte mode. Enter a leading apostrophe twice to store one literal apostrophe. An empty or invalid input clears the old grid. Restore a valid message to recalculate. On **Details**, compare the eight penalties in C44:C51 and inspect the 70 codewords in C53:C122. On **Calc**, select a formula and follow its source position.
 
-SheetForge reads [typed Python](examples/v2/balances.py), [mapped worksheet formulas](examples/v2/balances.sheet.json) and [handwritten IR](examples/v2/balances.sfir). All three use the same verifier, reference interpreter and Excel planner. A fixed loop can expand into direct references. A dynamic write can update an array through checked choices. The [v2 guide](IR-V2.md) explains the supported subset and how the 94,719-formula QR workbook is built.
+SheetForge reads [typed Python](examples/v2/balances.py), [mapped worksheet formulas](examples/v2/balances.sheet.json) and [handwritten IR](examples/v2/balances.sfir). All three use the same verifier, reference interpreter and Excel planner. A fixed loop can expand into direct references. A dynamic write can update an array through checked choices. The [v2 guide](IR-V2.md) explains the supported subset and how the 220,258-formula QR workbook is built.
 
 ```sh
 python -m sheetforge.v2 examples/v2/balances.py --ir
 python -m sheetforge.v2 examples/v2/balances.sheet.json --trace 2
-uv run --python 3.12 --with XlsxWriter==3.2.9 python -m sheetforge.v2 examples/v2/qr_v1.py --bitmap matrix -o live.xlsx
+uv run --python 3.12 --with XlsxWriter==3.2.9 python -m sheetforge.v2 examples/v2/qr_v3.py --bitmap matrix -o live.xlsx
 ```
 
 ## Change the shortest path
@@ -116,6 +118,14 @@ The script declares pinned dependencies. First use may download Python and packa
 | `--report checks.json` | Save versions, the source fingerprint, counts, timings and skips to a new JSON file. |
 
 For an existing Python 3.12 environment, install `requirements.txt` and run `python check.py`. Native Excel checks additionally need `pywin32==311` on Windows. The uv command handles that dependency on Windows.
+
+### Optional stress test
+
+```sh
+uv run --python 3.12 --with XlsxWriter==3.2.9 python -m tests.test_differential --full
+```
+
+The [seeded generator](tests/test_differential.py) compares 163,840 input cases with Python reference operations across arithmetic, stack mutations and array writes. It also recalculates 640 exported workbooks across 20,480 edits with the portable formula evaluator. For native QR results, see the [Excel page decodes](docs/qr-v3-excel.json) and [independent matrix comparisons](docs/qr-v3-verification.json).
 
 ## Compile a function
 
@@ -205,4 +215,4 @@ The portable evaluator is deliberately limited to formulas emitted here. It cann
 
 ## AI disclosure
 
-The entrant proposed compiling Python through a common intermediate representation into native Excel formulas, requested a second input from worksheet formulas, and selected QR encoding as a minimum expressiveness test. OpenAI Codex helped design the IR, implemented the compiler, fixtures, tests and documentation, ran local checks and fixed discrepancies. The local Studio, typed text/vector/list extensions, high-rank layout and subsequent acceptance checks were developed with an OpenAI GPT-6 Astra assistant at Ultra reasoning effort, using local Windows development and test sessions. No AI model runs in the compiler or workbook. The entrant is responsible for reviewing and explaining the submitted code.
+The entrant proposed compiling Python through a common intermediate representation into native Excel formulas, requested a second input from worksheet formulas, and selected QR encoding as a minimum expressiveness test. OpenAI Codex helped design the IR, implemented the compiler, fixtures, tests and documentation, ran local checks and fixed discrepancies. The local Studio, typed text/vector/list extensions, high-rank layout and subsequent acceptance checks were developed with an OpenAI GPT-6 Astra assistant at Ultra reasoning effort, using local Windows development and test sessions. No AI model runs in the compiler or workbook. Codex also helped expand the QR example to Version 3-L, test edge cases and revise Studio. The entrant is responsible for reviewing and explaining the submitted code.

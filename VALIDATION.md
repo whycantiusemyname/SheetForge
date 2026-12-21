@@ -34,9 +34,13 @@ The [adapter tests](tests/test_v2_idioms.py) check ordered addition, overflow be
 
 ## QR acceptance
 
-The recorded 255-message reports below refer to the original run. The current archive reproduces the QR source digest, serialized IR digest and entire workbook byte for byte.
+The [current workbook](outputs/winter26-precision/SheetForge-QR.xlsx) uses Version 3-L and 220,258 formulas. The [independent run](docs/qr-v3-verification.json) tested one message per length from 1 to 53 bytes and all eight masks. The [Excel run](docs/qr-v3-excel.json) decoded the full page for the default championship link, the brief link, all 53 samples and the recovered link after three invalid edits. Both runs agree on all 44,573 modules in the corpus. These are software decodes of printed pages. Camera behavior depends on the scanning app.
 
-The [QR workbook](outputs/winter26-precision/SheetForge-QR.xlsx) contains 94,719 formula cells and occupies 2,435,054 bytes. Its SHA-256 is `af3c073b7de8c6f5f108a4b712c1fe3a3b5afe4ef7b2f9dd723076aa7c767592`. The optional [acceptance commands](IR-V2.md#qr-acceptance-test) are separate from the regular suite.
+### Historical Version 1-L run
+
+The 255-message reports below describe the earlier 21×21 example.
+
+The [earlier QR workbook](https://github.com/whycantiusemyname/SheetForge/blob/c5f108c131c86c9a2366360e97544d8afdb308b5/outputs/winter26-precision/SheetForge-QR.xlsx) contains 94,719 formula cells and occupies 2,435,054 bytes. Its SHA-256 is `af3c073b7de8c6f5f108a4b712c1fe3a3b5afe4ef7b2f9dd723076aa7c767592`. The optional [acceptance commands](IR-V2.md#qr-acceptance-test) are separate from the regular suite.
 
 The [reference report](docs/qr-verification.json) covers 15 messages per byte length from 1 through 17. All 255 IR executions agreed with CPython. A separate scoring implementation checked 2,040 candidates. All eight masks were selected. Comparing each selected matrix to qrcodegen 1.8.0 with the same mask yielded 112,455 matching modules. ZXing-C++ decoded every raster back to its input bytes.
 

@@ -1,6 +1,6 @@
 # SheetForge v2 · One typed program, two inputs, two ways to run it
 
-Change the blue cell in the [matrix demo](outputs/winter26-precision/SheetForge-QR.xlsx). Excel recalculates the data, check bytes, placement, eight candidate scores and winning matrix using the formulas in the file. The [source](examples/v2/qr_v1.py) is ordinary annotated Python with four functions. The compiler has no instruction for that algorithm. A second [matrix test](tests/test_v2_layout.py) uses the same view for a rectangular checkerboard.
+Change the blue cell in the [matrix demo](outputs/winter26-precision/SheetForge-QR.xlsx). Excel recalculates the data, check bytes, placement, eight candidate scores and winning matrix using the formulas in the file. The [source](examples/v2/qr_v3.py) is ordinary annotated Python with four functions. The compiler has no instruction for that algorithm. A second [matrix test](tests/test_v2_layout.py) uses the same view for a rectangular checkerboard.
 
 ## Run the same calculation three ways
 
@@ -15,8 +15,8 @@ python -m sheetforge.v2 examples/v2/balances.sfir
 All three commands describe the same contract. With opening balance 20 and changes −7, +5, −6, the results are the vector [13, 18, 12] and scalar 12. The [Python loop](examples/v2/balances.py) carries the current balance and a new version of the history across iterations. The [worksheet map](examples/v2/balances.sheet.json) simply adds each change to the result above it. The [handwritten IR](examples/v2/balances.sfir) is a third, independently specified implementation. The three produce the same 19-formula layout cost. Their block counts differ.
 
 ```sh
-python -m sheetforge.v2 examples/v2/qr_v1.py --plan --bitmap matrix
-uv run --python 3.12 --with XlsxWriter==3.2.9 python -m sheetforge.v2 examples/v2/qr_v1.py --bitmap matrix -o live.xlsx
+python -m sheetforge.v2 examples/v2/qr_v3.py --plan --bitmap matrix
+uv run --python 3.12 --with XlsxWriter==3.2.9 python -m sheetforge.v2 examples/v2/qr_v3.py --bitmap matrix -o live.xlsx
 ```
 
 Choose a fresh file name. The writer audits the saved formulas against the plan before publishing the file. A pre-existing destination is preserved. The workbook needs automatic calculation in desktop Excel. File previews that do not recalculate may show blank cells.
@@ -28,6 +28,7 @@ Choose a fresh file name. The writer audits the saved formulas against the plan 
 | `--trace N` | Record a bounded prefix of block events, including call depth, selected branch and passed values. |
 | `--steps N` | Limit reference execution to N block visits (default 1,000,000). With `--plan` or `-o`, explicitly choose bounded Excel execution (1–4,096). |
 | `--work N` | Limit work in the reference interpreter only. The default is 10,000,000 units. |
+| `--max-rows N` | Set a per-plan limit on Calc helper rows for `--plan` or `-o`. Try `--plan` first. This does not relax formula length, work or block limits. |
 | `--plan` | Check support and estimate formula count before writing an Excel file. |
 | `--workbook file.xlsx` | With a `.sheet.json` map, obtain formulas from the indicated sheet instead of inline cells. Input values still come from JSON. |
 | `--legacy` | Parse a [v1 source](examples/lower_bound.py) and lift each old action to a v2 block, preserving the old program counter and initialized flags. |
@@ -116,21 +117,23 @@ The [bounded planner](sheetforge/v2/bounded.py) builds an acyclic layer of formu
 
 ## Excel target limits
 
-Both modes accept numeric and Boolean scalars and arrays of rank 1–4. Rank 3–4 maps the last axis to columns and flattens the earlier axes into rows, with coordinates shown in labels. Scalar ASCII text inputs and outputs support declared capacities up to 128, length, code points, literals, case-sensitive equality, selection, concatenation and printable `chr`. General Unicode handling and unbounded execution remain outside this target. Use the reference machine for the full v2 contract. The original [v1 trace layout](IR.md) has its own limits.
+Both modes accept numeric and Boolean scalars and arrays of rank 1–4. Rank 3–4 maps the last axis to columns and flattens the earlier axes into rows, with coordinates shown in labels. Scalar printable ASCII text inputs and outputs support declared capacities up to 128, length, code points, literals, case-sensitive equality, selection, concatenation and printable `chr`. General Unicode handling and unbounded execution remain outside this target. Use the reference machine for the full v2 contract. The original [v1 trace layout](IR.md) has its own limits.
 
 Each dynamic index is checked per axis. Reads use `CHOOSE` for up to 128 elements. Larger reads use `INDEX` on a contiguous column of validated cells or an immutable copy of the current array. A dynamic write normally selects a new value for each element. A write consumed only by scalar reads within the same block instead retains an immutable pending update and compares the read/write coordinates. Its index validation still executes immediately, even if a later read selects another position. Whole-array outputs, calls and control-flow transfers use the original expansion. Neither optimization consults sample inputs.
 
-The [layout limits](sheetforge/v2/layout.py) include 64 columns per matrix, 240,000 helper rows, 4,096 characters per helper formula and 400,000 expanded block visits. Symbolic work is capped at 30 million units by default and 10 million in bounded mode. A small visit budget alone cannot guarantee a workbook fits. [Bounds propagation](sheetforge/v2/bounds.py) removes checks only when the entire interval fits. Changing initial input values does not change the generated formulas. The [portable tests](tests/test_v2_bounded.py) discard caches and exercise the formulas after edits.
+The [layout limits](sheetforge/v2/layout.py) include 64 columns per matrix, 240,000 helper rows by default (adjustable up to 400,000), 4,096 characters per helper formula and 400,000 expanded block visits. Symbolic work is capped at 30 million units by default and 10 million in bounded mode. A small visit budget alone cannot guarantee a workbook fits. [Bounds propagation](sheetforge/v2/bounds.py) removes checks only when the entire interval fits. Changing initial input values does not change the generated formulas. The [portable tests](tests/test_v2_bounded.py) discard caches and exercise the formulas after edits.
 
 Use `--bitmap NAME` for one scalar input and a named matrix of up to 64 by 64. A value of 1 or Boolean true displays black. All other values display white. The numeric values remain on Details. The view uses conditional formatting with a white border and prints on one page.
 
 ## QR acceptance test
 
-[The example](examples/v2/qr_v1.py) encodes 1–17 printable ASCII characters in byte mode, Version 1-L. It produces 19 data bytes and seven check bytes, computes placement and format information, applies eight masks and chooses the first minimum penalty. Rule 3 uses the two explicit eleven-module patterns within the symbol. Other encoders can treat boundaries or ties differently. The tests compare symbols at the same mask and check all scores separately.
+The default input opens the championship site. To run the example in the interpreter alone, use `python -m sheetforge.v2 examples/v2/qr_v3.py --work 30000000`. Studio gives its reference run 30 million work units. The standalone default of 10 million is sufficient for the [smaller Version 1-L example](examples/v2/qr_v1.py).
+
+[The example](examples/v2/qr_v3.py) encodes 1–53 printable ASCII characters in byte mode, Version 3-L. It produces 55 data bytes and 15 check bytes, computes placement and format information, applies eight masks and chooses the first minimum penalty. Rule 3 uses the two explicit eleven-module patterns within the symbol. Other encoders can treat boundaries or ties differently. The tests compare symbols at the same mask and check all scores separately.
 
 ```sh
-uv run --python 3.12 --script verify_qr.py --per-length 15
-uv run --python 3.12 --script verify_qr_excel.py --per-length 15
+uv run --python 3.12 --script verify_qr.py --per-length 1
+uv run --python 3.12 --script verify_qr_excel.py --per-length 1
 ```
 
 The first optional test compares CPython, serialized IR, an independent encoder, a separate scoring implementation and ZXing-C++. The second requires Windows desktop Excel. It edits the saved workbook, reads the full matrix, scores, mask and codewords, then decodes the full PDF page printed by Excel at 144 dpi. It also checks invalid inputs and recovery. Each accepts a smaller sample count for a quicker check. These extra libraries are verification tools only. No encoder, barcode reader or PDF library runs in the compiler or the workbook.
