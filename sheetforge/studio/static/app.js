@@ -326,10 +326,16 @@ function form(info, values = {}) {
     const heading = el("span", undefined, "input-heading");
     heading.append(el("span", port.name));
     label.append(heading);
-    const input = el(port.shape.length ? "textarea" : "input");
+    // A single-line input can silently turn a pasted newline into a space.
+    const isText = port.kind === "Text" && !port.shape.length;
+    const input = el(port.shape.length || isText ? "textarea" : "input");
     input.setAttribute("aria-label", port.name);
     input.dataset.name = port.name;
-    input.dataset.text = String(port.kind === "Text" && !port.shape.length);
+    input.dataset.text = String(isText);
+    if (isText) {
+      input.rows = 1;
+      input.spellcheck = false;
+    }
     const value = Object.hasOwn(values, port.name)
       ? values[port.name]
       : zero(port);
@@ -365,9 +371,19 @@ function form(info, values = {}) {
 function values() {
   const result = Object.create(null);
   for (const node of $("inputs").querySelectorAll("input,textarea")) {
+    const raw = node.value;
+    if (node.dataset.text === "true") {
+      result[node.dataset.name] = raw;
+      continue;
+    }
+    // Reject decimal and exponent tokens before JSON.parse can round them
+    // to an integer. All valid Int values have at most seven decimal digits.
+    if (!/^(?:true|false|[-0-9,\s\[\]])+$/.test(raw) || /[0-9]{8}/.test(raw)) {
+      node.setAttribute("aria-invalid", "true");
+      throw `Input ${node.dataset.name}: use integers from -9999999 to 9999999, true/false or arrays. Decimals and exponents are not supported.`;
+    }
     try {
-      result[node.dataset.name] =
-        node.dataset.text === "true" ? node.value : JSON.parse(node.value);
+      result[node.dataset.name] = JSON.parse(raw);
     } catch {
       node.setAttribute("aria-invalid", "true");
       throw `Input ${node.dataset.name}: enter valid JSON (integers, true/false or arrays).`;

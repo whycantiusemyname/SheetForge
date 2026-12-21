@@ -497,6 +497,10 @@ input,
   min-height: 44px;
   max-height: 270px;
 }
+#inputs textarea[data-text="true"] {
+  min-height: 0;
+  vertical-align: top;
+}
 input:focus,
 #inputs textarea:focus {
   background: white;
@@ -1606,7 +1610,8 @@ footer {
   .form h2 {
     font-size: 14px;
   }
-  #inputs input {
+  #inputs input,
+  #inputs textarea[data-text="true"] {
     font-size: 12px;
   }
   #guide {
