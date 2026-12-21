@@ -66,6 +66,52 @@ def sample_values(seed=120, count=64):
 
 
 class WorksheetFrontEnd(unittest.TestCase):
+    def test_numbered_rows_with_implicit_addresses_and_iso_dates(self):
+        with TemporaryDirectory(dir=EXAMPLES.parent) as tmp:
+            path = Path(tmp) / "date.xlsx"
+            spec = Path(tmp) / "calc.sheet.json"
+            mapping = {
+                "name": "calc",
+                "sheet": "Data",
+                "inputs": {"x": ["C1", "Int"]},
+                "outputs": {"answer": ["B1", "Int"]},
+            }
+            spec.write_text(json.dumps(mapping), encoding="utf-8")
+            with xlsxwriter.Workbook(path) as book:
+                page = book.add_worksheet("Data")
+                page.write_number("A1", 46000)
+                page.write_formula("B1", "=A1+C1")
+            with ZipFile(path) as archive:
+                parts = {n: archive.read(n) for n in archive.namelist()}
+
+            for epoch, day, expected in (
+                (0, "2025-12-09", 46000),
+                (1, "2029-12-10", 46000),
+                (0, "1900-02-28", 59),
+                (0, "1900-03-01", 61),
+                (1, "1904-01-01", 0),
+                (0, "2025-12-09T12:00:00", None),
+            ):
+                with ZipFile(path, "w") as archive:
+                    for name, part in parts.items():
+                        if name == "xl/workbook.xml":
+                            part = part.replace(
+                                b"<workbookPr ", f'<workbookPr date1904="{epoch}" '.encode()
+                            )
+                        if name == "xl/worksheets/sheet1.xml":
+                            part = part.replace(
+                                b'<c r="A1"><v>46000</v>',
+                                f'<!-- note --><c t="d"><v>{day}</v>'.encode(),
+                            )
+                            part = part.replace(b'<c r="B1">', b"<c>")
+                        archive.writestr(name, part)
+                if expected is None:
+                    with self.assertRaises(ForgeError):
+                        load_sheet(spec, path)
+                else:
+                    result = run(load_sheet(spec, path), {"x": 9})
+                    self.assertEqual(result.outputs, {"answer": expected + 9})
+
     def test_format_only_records_do_not_consume_the_populated_cell_budget(self):
         with TemporaryDirectory(dir=EXAMPLES.parent) as tmp:
             path = Path(tmp) / "styled.xlsx"

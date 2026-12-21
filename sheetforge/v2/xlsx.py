@@ -3,6 +3,7 @@
 import posixpath
 import re
 import zlib
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -31,6 +32,22 @@ def _integer(raw):
     return None
 
 
+def _day_number(raw, use_1904):
+    """Only whole ISO dates have an unambiguous integer value here."""
+    if not raw or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", raw):
+        return None
+    try:
+        day = date.fromisoformat(raw)
+    except ValueError:
+        return None
+    if use_1904:
+        return (day - date(1904, 1, 1)).days if day >= date(1904, 1, 1) else None
+    if day < date(1900, 1, 1):
+        return None
+    # Excel reserves serial 60 for the fictitious 1900 leap day.
+    return (day - date(1899, 12, 31)).days + (day >= date(1900, 3, 1))
+
+
 def _rectangle(ref):
     """Read bounds without allocating cells for potentially full-column ranges."""
     first, sep, last = ref.partition(":")
@@ -46,7 +63,7 @@ def _xml(archive, name):
     if item.file_size > MAX_PART or item.flag_bits & 1:
         raise ForgeError("Worksheet XML is encrypted or exceeds the import budget.")
     data = archive.read(item)
-    if b"\0" in data or b"<!" in data:
+    if b"\0" in data or re.search(rb"<!(?!--)", data):
         raise ForgeError("Use plain UTF-8 worksheet XML without document declarations.")
     return ET.fromstring(data.decode("utf-8-sig"))
 
@@ -88,7 +105,25 @@ def _sheet_path(archive, name):
     path = posixpath.normpath(posixpath.join("xl", target)).lstrip("/")
     if not path.startswith("xl/worksheets/") or not path.endswith(".xml"):
         raise ForgeError("Unsupported worksheet part location.")
-    return path, ns
+    props = root.find(ns + "workbookPr")
+    epoch = props.get("date1904", "0").strip() if props is not None else "0"
+    if epoch not in ("0", "false", "1", "true"):
+        raise ForgeError("Unsupported workbook date system.")
+    return path, ns, epoch in ("1", "true")
+
+
+def _records(sheet, ns):
+    for row in sheet.iter(ns + "row"):
+        col = 0
+        for cell in row.findall(ns + "c"):
+            ref = cell.get("r")
+            if ref is None:
+                number = row.get("r", "")
+                if not re.fullmatch(r"[1-9][0-9]{0,6}", number):
+                    raise ForgeError("An implicit cell address needs an explicit row number.")
+                ref = a1(int(number), col + 1)
+            y, col = address(ref)
+            yield a1(y, col), cell
 
 
 def read_cells(path: Path, name: str, inputs: set[str]):
@@ -104,7 +139,7 @@ def read_cells(path: Path, name: str, inputs: set[str]):
             parts = archive.namelist()
             if len(parts) > 1024 or len(set(parts)) != len(parts):
                 raise ForgeError("Too many archive parts or duplicate part names.")
-            part, ns = _sheet_path(archive, name)
+            part, ns, use_1904 = _sheet_path(archive, name)
             sheet = _xml(archive, part)
             if sheet.tag != ns + "worksheet":
                 raise ForgeError("Worksheet namespace does not match the workbook.")
@@ -140,8 +175,7 @@ def read_cells(path: Path, name: str, inputs: set[str]):
     seen = set()
     populated = 0
     ranges = []
-    for cell in sheet.iter(ns + "c"):
-        key = a1(*address(cell.get("r")))
+    for key, cell in _records(sheet, ns):
         if key in seen:
             raise ForgeError(f"Duplicate worksheet cell {key}.")
         seen.add(key)
@@ -171,6 +205,8 @@ def read_cells(path: Path, name: str, inputs: set[str]):
             cells[key] = raw == "1"
         elif kind == "n":
             cells[key] = _integer(raw)
+        elif kind == "d":
+            cells[key] = _day_number(raw, use_1904)
         else:
             cells[key] = None
     if ranges:

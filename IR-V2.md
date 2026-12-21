@@ -130,6 +130,8 @@ Use `--bitmap NAME` for one scalar input and a named matrix of up to 64 by 64. A
 
 Use the visible Excel tab name in the map. Both standard and Strict Open XML workbooks are supported for the same formula subset. SheetForge decodes escaped tab names once and rejects ambiguous matches.
 
+An ISO date stored as `YYYY-MM-DD` becomes an integer day number using the workbook's 1900 or 1904 date system. Date-time strings and fractional days are unsupported. A cell without an explicit address follows the previous column in a numbered row, starting at column A.
+
 The 4,096-cell limit counts formulas, stored values and inline strings. Formatting alone does not count. A formatted blank can be mapped as an input, but a formula cannot read an unmapped blank as zero. The 4 MiB limit per XML part still applies.
 
 Each dependency path can contain up to 64 cells, including the output and the input or constant at its end. Computing a shared cell earlier does not shorten that path. For a vector, `INDEX(range, position)` follows the vector. With both row and column supplied, SheetForge checks both coordinates against the worksheet rectangle, including the axis of length one.
