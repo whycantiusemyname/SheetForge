@@ -1,0 +1,117 @@
+name: Deadline bounded cross-platform acceptance
+on:
+  push:
+    branches: [ci/cross-platform-20261222-r3]
+    paths: ['.github/workflows/cross-platform-acceptance.yml']
+permissions:
+  contents: read
+concurrency:
+  group: sheetforge-contest-cross-platform-r3
+  cancel-in-progress: false
+env:
+  PYTHONUTF8: '1'
+  PYTHONUNBUFFERED: '1'
+jobs:
+  portable:
+    name: Portable ${{ matrix.os }} Python ${{ matrix.python }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-26.04, ubuntu-24.04-arm, windows-2022, windows-2025, macos-15-intel, macos-26]
+        python: ['3.12', '3.13', '3.14']
+        include:
+          - os: windows-11-arm
+            python: '3.13'
+          - os: windows-11-arm
+            python: '3.14'
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install pinned dependency
+        run: python -m pip install --disable-pip-version-check -r requirements.txt
+      - name: V2 compiler, runtime, export, import and Studio regressions
+        run: python -m unittest -v tests.test_differential tests.test_handoff_features tests.test_studio tests.test_v2_bounded tests.test_v2_core tests.test_v2_idioms tests.test_v2_layout tests.test_v2_python tests.test_v2_sheet tests.test_v2_text.TextForm.test_literals_comments_symbols_and_origins tests.test_v2_text.TextForm.test_invalid_documents tests.test_v2_text.TextForm.test_seeded_malformed_text_has_only_controlled_failures
+      - name: Independent workbook import CLI boundaries
+        if: success() || failure()
+        run: python ci/check_workbook_import_expanded.py -v
+      - name: Alias and effect ordering against CPython and formula evaluator
+        if: success() || failure()
+        run: python ci/check_alias_effects.py
+      - name: Independent widths one through thirty-two
+        if: success() || failure()
+        run: python ci/check_word_widths.py
+      - name: Nested bounded helper and first-fault oracle
+        if: success() || failure()
+        run: python ci/check_bounded_calls.py
+  calc:
+    name: LibreOffice ${{ matrix.os }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-26.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Install dependency and native Calc within five minutes
+        timeout-minutes: 5
+        run: |
+          python -m pip install --disable-pip-version-check -r requirements.txt
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libreoffice-calc
+          libreoffice --version
+      - name: V2 native recalculation smoke
+        timeout-minutes: 5
+        run: |
+          python ci/check_v2_types.py
+          python ci/check_v2_calc.py
+  budget:
+    name: Budget guard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Stop all work before twenty minutes or the absolute deadline
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+          REPO: ${{ github.repository }}
+        shell: python
+        run: |
+          import datetime, json, os, time, urllib.request
+          base = "https://api.github.com/repos/" + os.environ["REPO"] + "/actions/runs/" + os.environ["RUN_ID"]
+          headers = {"Authorization": "Bearer " + os.environ["GH_TOKEN"], "Accept": "application/vnd.github+json"}
+          def api(url, method="GET"):
+              request = urllib.request.Request(url, headers=headers, method=method)
+              with urllib.request.urlopen(request, timeout=20) as response:
+                  data = response.read()
+                  return json.loads(data) if data else {}
+          run = api(base)
+          created = datetime.datetime.fromisoformat(run["created_at"].replace("Z", "+00:00")).timestamp()
+          absolute = datetime.datetime.fromisoformat("2026-12-21T17:52:00+00:00").timestamp()
+          deadline = min(created + 20 * 60, absolute)
+          print("Hard stop UTC:", datetime.datetime.fromtimestamp(deadline, datetime.timezone.utc), flush=True)
+          while True:
+              if time.time() >= deadline:
+                  print("Deadline reached: canceling this run", flush=True)
+                  api(base + "/cancel", "POST")
+                  break
+              jobs = api(base + "/jobs?per_page=100")["jobs"]
+              tests = [job for job in jobs if job["name"] != "Budget guard"]
+              if len(tests) >= 29 and all(job["status"] == "completed" for job in tests):
+                  print("All test jobs completed within budget", flush=True)
+                  break
+              time.sleep(20)
