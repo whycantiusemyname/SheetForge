@@ -132,4 +132,4 @@ Studio bundles the Latin variable fonts [Manrope](sheetforge/studio/static/manro
 
 ## AI disclosure
 
-I proposed compiling Python into Excel formulas and chose the QR demo. I used OpenAI Codex to design and build the compiler and Studio, write and run tests, fix bugs, and draft documentation.
+I chose a shared IR for Python and Excel formulas and required it to support QR generation without QR-specific instructions. I used OpenAI Codex for design feedback, code generation, testing, debugging, and documentation.
