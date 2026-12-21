@@ -586,17 +586,17 @@ function display(result, sample = false) {
 }
 $("download").onclick = async (event) => {
   event.preventDefault();
-  const link = $("download");
+  const { href, download } = $("download");
   const rev = revision;
   try {
     // Another tab can evict this file before the local expiry timer fires.
-    const response = await fetch(link.href);
+    const response = await fetch(href);
     if (!response.ok) throw response.status;
     const blob = await response.blob();
-    if (rev !== revision) return;
+    // An explicit click still owns this file after edits to the next program.
     const save = el("a");
     save.href = URL.createObjectURL(blob);
-    save.download = link.download;
+    save.download = download;
     save.click();
     setTimeout(() => URL.revokeObjectURL(save.href), 60000);
   } catch (reason) {
@@ -665,7 +665,12 @@ async function run(mode) {
     schema = info;
     $("function").textContent = info.name;
     for (const key of ["steps", "maxRows"]) {
-      if (!$(key).checkValidity())
+      const field = $(key);
+      const value = Number(field.value);
+      if (
+        field.value &&
+        (!field.checkValidity() || value < 1 || value > Number(field.dataset.max))
+      )
         throw "Check the numeric limits under Options.";
     }
     const data = {
@@ -725,16 +730,22 @@ function choose() {
   $("filename").textContent = active.id + ".py";
   $("steps").value = draft?.steps ?? (active.steps || "");
   $("maxRows").value = draft?.maxRows ?? "";
-  $("bitmap").value = active.bitmap || "";
+  $("bitmap").value = draft?.bitmap ?? (active.bitmap || "");
   paint();
-  if (draft) {
+  if (draft?.schema) {
     form(draft.schema, draft.values);
     $("bitmap").value = draft.bitmap;
     badge("Draft");
-  } else if (active.sample) {
+  } else if (!draft && active.sample) {
     form(active.sample.interface, active.values);
     display(active.sample, true);
-  } else inspect(active.values);
+  } else {
+    // An edit can supersede the initial signature request before it returns.
+    schema = null;
+    $("inputs").replaceChildren();
+    $("function").textContent = "";
+    inspect(active.values);
+  }
 }
 $("confirmReset").onclick = () => {
   $("restore").close();

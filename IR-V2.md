@@ -128,6 +128,8 @@ Use `--bitmap NAME` for one scalar input and a named matrix of up to 64 by 64. A
 
 Use the visible Excel tab name in the map. Both standard and Strict Open XML workbooks are supported for the same formula subset. SheetForge decodes escaped tab names once and rejects ambiguous matches.
 
+PivotTable results are static snapshots. The importer reads saved values and cannot refresh a PivotTable when its source inputs change. Avoid using PivotTable results as dependencies for live outputs.
+
 The importer uses exact integer values. Numeric cells storing `42`, `42.0` and `4.2E1` have the same meaning. Fractions and values outside the integer domain are rejected without rounding.
 
 Map the top-left cell of a merged region for editing. Other members cannot hold independent inputs. Array formulas, dynamic spills and what-if data tables can store stale results in cells that contain no formula of their own. Referencing a member of such a region, including through another formula, stops import. Unrelated regions can remain on the sheet. Workbooks that calculate using precision as displayed are rejected because cell formatting changes their arithmetic.
