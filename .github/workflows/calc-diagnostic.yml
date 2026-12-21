@@ -78,3 +78,5 @@ jobs:
                   print("All test jobs completed within budget", flush=True)
                   break
               time.sleep(20)
+
+# Calc TYPE(cell)=8 for formula cells; ISLOGICAL distinguishes Boolean values.
