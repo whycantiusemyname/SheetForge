@@ -72,7 +72,8 @@ def run(root,exe,prepare):
         cells=read_run(path)
         for ref,(kind,logic,typ) in targets.items():
             actual=(cells.get(logic),cells.get(typ))
-            expected=(False,1) if kind=="control_numeric" else (True,4)
+            expected=(False,8) if kind=="control_numeric" else (True,8)
+            # Calc TYPE(cell) reports 8 for a formula; ISLOGICAL checks its result.
             counts[(kind,type(cells.get(ref)).__name__,repr(actual))]+=1
             if actual!=expected:
                 fail.append(f"{job.name}!{ref} {kind}: ISLOGICAL/TYPE got {actual!r}, expected {expected!r}")
