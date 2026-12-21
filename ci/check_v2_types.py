@@ -24,7 +24,7 @@ def append_witnesses(source,destination,targets):
         def formula(row,addr,body,cache=999):
             c=ET.SubElement(row,MAIN+"c",{"r":addr})
             ET.SubElement(c,MAIN+"f").text=body
-            ET.SubElement(c,MAIN+"v").text=str(cache)
+            # Cache absent: native Calc must evaluate the observer.
         def witness(n,ref,kind):
             row=ET.SubElement(rows,MAIN+"row",{"r":str(n)})
             if kind.startswith("control"):
