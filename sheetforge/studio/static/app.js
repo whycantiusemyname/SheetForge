@@ -341,6 +341,7 @@ function form(info, values = {}) {
       : zero(port);
     input.value = input.dataset.text === "true" ? value : JSON.stringify(value);
     input.dataset.type = port.type;
+    if (port.kind === "Word") input.dataset.wordBits = String(port.capacity);
     if (values instanceof Map && values.get(port.name)?.type === port.type) {
       input.value = values.get(port.name).raw;
     }
@@ -376,11 +377,20 @@ function values() {
       result[node.dataset.name] = raw;
       continue;
     }
-    // Reject decimal and exponent tokens before JSON.parse can round them
-    // to an integer. All valid Int values have at most seven decimal digits.
-    if (!/^(?:true|false|[-0-9,\s\[\]])+$/.test(raw) || /[0-9]{8}/.test(raw)) {
+    // Reject fractions and exponents before JSON.parse can round them.
+    if (!/^(?:true|false|[-0-9,\s\[\]])+$/.test(raw)) {
       node.setAttribute("aria-invalid", "true");
-      throw `Input ${node.dataset.name}: use integers from -9999999 to 9999999, true/false or arrays. Decimals and exponents are not supported.`;
+      throw `Input ${node.dataset.name}: use integers or booleans. Decimals and exponents are not supported.`;
+    }
+    const bits = Number(node.dataset.wordBits);
+    const min = bits ? 0 : -9999999;
+    const max = bits ? 2 ** bits - 1 : 9999999;
+    for (const [token] of raw.matchAll(/-?[0-9]+/g)) {
+      const n = Number(token);
+      if (!Number.isSafeInteger(n) || n < min || n > max) {
+        node.setAttribute("aria-invalid", "true");
+        throw `Input ${node.dataset.name}: ${node.dataset.type} requires values from ${min} to ${max}.`;
+      }
     }
     try {
       result[node.dataset.name] = JSON.parse(raw);
