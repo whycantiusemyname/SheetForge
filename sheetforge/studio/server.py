@@ -110,6 +110,7 @@ class Studio(ThreadingHTTPServer):
         self.work = threading.Lock()
         self.exports = {}
         self.guard = threading.Lock()
+        self.closed = False
         super().__init__(address, Handler)
 
     @property
@@ -127,11 +128,12 @@ class Studio(ThreadingHTTPServer):
                 self.exports.pop(oldest)[0].cleanup()
 
     def server_close(self):
-        super().server_close()
         with self.guard:
+            self.closed = True
             for directory, _ in self.exports.values():
                 directory.cleanup()
             self.exports.clear()
+        super().server_close()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -275,7 +277,11 @@ class Handler(BaseHTTPRequestHandler):
                     self.server.prune(incoming=True)
                     key = secrets.token_hex(16)
                     with self.server.guard:
-                        self.server.exports[key] = directory, monotonic()
+                        closed = self.server.closed
+                        if not closed:
+                            self.server.exports[key] = directory, monotonic()
+                    if closed:
+                        return self.send(503, {"error": "Studio closed before export completed."})
                     directory = None
                     result["download"] = "/download/" + key
             self.send(200, result)

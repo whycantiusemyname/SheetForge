@@ -1022,6 +1022,10 @@ dialog .buttons {
     color: CanvasText;
   }
 }
+#inputs [aria-invalid="true"] {
+  background: #fff8f4;
+  border-color: #c85a32;
+}
 /* Application controls */
 .brand {
   font-weight: 800;

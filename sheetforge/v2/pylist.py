@@ -18,6 +18,12 @@ class ListExpressions:
                     return shape[0]
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
                 fn = node.func.id
+                # Match call resolution before applying any builtin length rule.
+                if fn in self.functions:
+                    outputs = self.functions[fn].outputs
+                    if len(outputs) == 1 and len(outputs[0].type.shape) == 1:
+                        return outputs[0].type.shape[0]
+                    fail(node, "A list-building loop needs one fixed vector from its helper.")
                 if fn == "range" and not node.keywords and 1 <= len(node.args) <= 3:
 
                     def number(arg):

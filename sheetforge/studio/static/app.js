@@ -194,18 +194,30 @@ source.addEventListener("input", () => {
 });
 source.addEventListener("scroll", align);
 source.addEventListener("selectionchange", position);
+let leaveEditor = false;
 source.addEventListener("keydown", (e) => {
-  if (e.key === "Tab" && !e.shiftKey) {
-    e.preventDefault();
-    source.setRangeText(
-      "    ",
-      source.selectionStart,
-      source.selectionEnd,
-      "end",
-    );
-    invalidate();
-    paint();
+  const allowTab = leaveEditor;
+  leaveEditor = e.key === "Escape";
+  if (e.key !== "Tab" || allowTab || e.isComposing) return;
+  const start = source.selectionStart,
+    end = source.selectionEnd;
+  if (start === end && e.shiftKey) return;
+  e.preventDefault();
+  if (start === end) source.setRangeText("    ", start, end, "end");
+  else {
+    // A selection ending at the start of a line excludes that line.
+    const text = source.value;
+    const first = text.slice(0, start).lastIndexOf("\n") + 1;
+    const next = text.indexOf("\n", end - 1);
+    const last = next < 0 ? text.length : next;
+    const block = text.slice(first, last);
+    const edited = e.shiftKey
+      ? block.replace(/^(?: {1,4}|\t)/gm, "")
+      : block.replace(/^/gm, "    ");
+    source.setRangeText(edited, first, last, "select");
   }
+  invalidate();
+  paint();
 });
 function expand() {
   const full = document.querySelector(".editor").classList.toggle("full");
@@ -260,6 +272,8 @@ async function post(path, data) {
       "X-SheetForge-Token": token,
     },
     body,
+  }).catch(() => {
+    throw "Cannot reach the local Studio. Check that the service is running, then retry.";
   });
   const result = await response.json();
   if (!response.ok) throw result.error;
@@ -293,6 +307,13 @@ function form(info, values = {}) {
       ? values[port.name]
       : zero(port);
     input.value = input.dataset.text === "true" ? value : JSON.stringify(value);
+    input.dataset.type = port.type;
+    if (values instanceof Map && values.get(port.name)?.type === port.type) {
+      input.value = values.get(port.name).raw;
+    }
+    input.addEventListener("input", () =>
+      input.removeAttribute("aria-invalid"),
+    );
     input.addEventListener("input", invalidate);
     if (port.shape.length) input.rows = port.shape.length === 1 ? 1 : 3;
     if (input.dataset.text === "true" && port.capacity) {
@@ -320,6 +341,7 @@ function values() {
       result[node.dataset.name] =
         node.dataset.text === "true" ? node.value : JSON.parse(node.value);
     } catch {
+      node.setAttribute("aria-invalid", "true");
       throw `Input ${node.dataset.name}: enter valid JSON (integers, true/false or arrays).`;
     }
   }
@@ -552,12 +574,9 @@ function display(result, sample = false) {
   }
 }
 function preserved() {
-  const data = Object.create(null);
+  const data = new Map();
   for (const n of $("inputs").querySelectorAll("[data-name]")) {
-    try {
-      data[n.dataset.name] =
-        n.dataset.text === "true" ? n.value : JSON.parse(n.value);
-    } catch {}
+    data.set(n.dataset.name, { raw: n.value, type: n.dataset.type });
   }
   return data;
 }
@@ -575,6 +594,7 @@ async function inspect(defaults) {
     const info = await post("/api/inspect", { source: source.value });
     if (rev !== revision) return;
     form(info, defaults);
+    if (defaults instanceof Map) values();
     $("busy").hidden = true;
     $("empty").hidden = false;
     badge("Ready");

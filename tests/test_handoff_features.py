@@ -58,6 +58,24 @@ ESCAPES = """def f(flag: bool):
 
 
 class HandoffFeatures(unittest.TestCase):
+    def test_list_capacity_follows_the_helper_return_type(self):
+        for name in ("reversed", "enumerate", "zip"):
+            args = "a, a" if name == "zip" else "a"
+            params = 'a: "Int[2]", b: "Int[2]"' if name == "zip" else 'a: "Int[2]"'
+            source = f"""def f():
+    a = [1, 2]
+    out = []
+    for x in {name}({args}):
+        out.append(x)
+    return len(out), out[-1]
+
+def {name}({params}):
+    return [10, 20, 30]
+"""
+            with self.subTest(name=name):
+                module, _ = self.compare(source, [{}])
+                self.assertEqual(list(Machine(module).run({}).outputs.values()), [3, 30])
+
     def compare(self, source, batches, *, steps=None):
         module = compile_python(source)
         self.assertEqual(module, loads(dumps(module)))

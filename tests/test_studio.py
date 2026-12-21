@@ -4,10 +4,11 @@ import http.client
 import json
 import threading
 import unittest
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from sheetforge.studio.server import Studio
+from sheetforge.studio.server import Studio, compile_request
 from tests.test_handoff_features import TOTAL
 
 
@@ -184,6 +185,47 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(self.request("/api/config", **{"Sec-Fetch-Site": "cross-site"})[0], 403)
         self.assertEqual(self.request("/download/../server.py")[0], 404)
         self.assertEqual(self.request("/../server.py")[0], 404)
+
+    def test_close_during_export_does_not_publish_a_dead_link(self):
+        started, resume = threading.Event(), threading.Event()
+        files, replies = [], []
+
+        def pause(data, destination):
+            result = compile_request(data, destination)
+            files.append(destination)
+            started.set()
+            resume.wait(10)
+            return result
+
+        # Shut down only this disposable instance, never the shared test server.
+        self.server = Studio(("127.0.0.1", 0))
+        self.url = self.server.origin
+        thread = threading.Thread(target=self.server.serve_forever)
+        thread.start()
+        payload = {"source": "def f(): return 42", "values": {}}
+        with patch("sheetforge.studio.server.compile_request", pause):
+            client = threading.Thread(
+                target=lambda: replies.append(self.request("/api/export", payload))
+            )
+            client.start()
+            try:
+                self.assertTrue(started.wait(10))
+                self.server.shutdown()
+                self.server.server_close()
+                resume.set()
+                client.join(10)
+                self.assertTrue(self.server.work.acquire(timeout=5))
+                self.server.work.release()
+                self.assertEqual(replies[0][0], 503)
+                self.assertNotIn("download", json.loads(replies[0][2]))
+                self.assertFalse(self.server.exports)
+                self.assertFalse(files[0].parent.exists())
+            finally:
+                resume.set()
+                self.server.shutdown()
+                self.server.server_close()
+                thread.join()
+                client.join(10)
 
     def test_overlap_and_body_envelope(self):
         self.server.work.acquire()
