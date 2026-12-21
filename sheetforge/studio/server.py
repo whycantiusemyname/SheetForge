@@ -1,6 +1,7 @@
 """Loopback-only local UI with bounded bodies, same-origin POST and temporary exports."""
 
 import argparse
+import hashlib
 import json
 import re
 import secrets
@@ -26,11 +27,24 @@ ASSETS = Path(__file__).parent / "static"
 MAX_BODY = 1_048_576
 MAX_DOWNLOADS = 8
 EXAMPLES = {
+    "qr_v3": ("QR code", {"bitmap": "matrix"}),
     "weighted": ("Weighted score", {}),
     "routes": ("Shortest routes", {"steps": 1100}),
-    "qr_v3": ("QR code", {"bitmap": "matrix"}),
     "diamond": ("Diamond outline", {"bitmap": "matrix"}),
 }
+
+
+def example_request(name, options):
+    base = ROOT / "examples" / "v2" / name
+    return {
+        "source": base.with_suffix(".py").read_text("utf-8"),
+        "values": json.loads(base.with_suffix(".json").read_text("utf-8")),
+        **options,
+    }
+
+
+def example_key(request):
+    return hashlib.sha256(json.dumps(request, sort_keys=True).encode()).hexdigest()
 
 
 def interface(module):
@@ -171,26 +185,22 @@ class Handler(BaseHTTPRequestHandler):
             name, mime = files[path]
             return self.send(200, (ASSETS / name).read_bytes(), mime + "; charset=utf-8")
         if path == "/api/config":
+            # Only bundled examples have a saved illustration. User edits always
+            # go through inspect, preview and export without a result cache.
+            previews = ROOT / "examples" / "v2" / "studio_previews.json"
+            samples = json.loads(previews.read_text("utf-8")) if previews.exists() else {}
             examples = []
             for name, (title, options) in EXAMPLES.items():
-                base = ROOT / "examples" / "v2" / name
+                data = example_request(name, options)
                 examples.append(
                     {
                         "id": name,
                         "title": title,
-                        "source": base.with_suffix(".py").read_text("utf-8"),
-                        "values": json.loads(base.with_suffix(".json").read_text("utf-8")),
-                        **options,
+                        **data,
+                        "sample": samples.get(example_key(data)),
                     }
                 )
             return self.send(200, {"token": self.server.token, "examples": examples})
-        if path == "/legacy.xlsx":
-            return self.send(
-                200,
-                (ROOT / "outputs/winter26-precision/SheetForge.xlsx").read_bytes(),
-                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                Content_Disposition='attachment; filename="SheetForge-v1.xlsx"',
-            )
         if re.fullmatch(r"/download/[a-f0-9]{32}", path):
             self.server.prune()
             with self.server.guard:

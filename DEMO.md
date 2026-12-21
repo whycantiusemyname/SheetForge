@@ -1,6 +1,6 @@
 # Change a cell, follow the search
 
-**75-second walkthrough for Precision.** [Open the sample workbook](outputs/winter26-precision/SheetForge.xlsx) or [rebuild it](README.md#compile-a-function). The [validation notes](VALIDATION.md) distinguish the hands-on Excel checks from the hand-derived trace below.
+**Historical trace regression fixture.** [Open the sample workbook](tests/fixtures/trace.xlsx) or run `python -m sheetforge examples/lower_bound.py --inspect-step 4 -o search.xlsx`. The [validation notes](VALIDATION.md) distinguish the hands-on Excel checks from the hand-derived trace below.
 
 ## What to show
 

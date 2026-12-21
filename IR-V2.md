@@ -31,7 +31,6 @@ Choose a fresh file name. The writer audits the saved formulas against the plan 
 | `--max-rows N` | Set a per-plan limit on Calc helper rows for `--plan` or `-o`. Try `--plan` first. This does not relax formula length, work or block limits. |
 | `--plan` | Check support and estimate formula count before writing an Excel file. |
 | `--workbook file.xlsx` | With a `.sheet.json` map, obtain formulas from the indicated sheet instead of inline cells. Input values still come from JSON. |
-| `--legacy` | Parse a [v1 source](examples/lower_bound.py) and lift each old action to a v2 block, preserving the old program counter and initialized flags. |
 
 A normal return exits with code 0, a reference execution fault with code 1 and a rejected request with code 2. `UNSUPPORTED` identifies a missing Excel translation. `LAYOUT_BUDGET` means expansion exceeded a resource limit. Neither implies an invalid IR module.
 
@@ -117,7 +116,7 @@ The [bounded planner](sheetforge/v2/bounded.py) builds an acyclic layer of formu
 
 ## Excel target limits
 
-Both modes accept numeric and Boolean scalars and arrays of rank 1–4. Rank 3–4 maps the last axis to columns and flattens the earlier axes into rows, with coordinates shown in labels. Scalar printable ASCII text inputs and outputs support declared capacities up to 128, length, code points, literals, case-sensitive equality, selection, concatenation and printable `chr`. General Unicode handling and unbounded execution remain outside this target. Use the reference machine for the full v2 contract. The original [v1 trace layout](IR.md) has its own limits.
+Both modes accept numeric and Boolean scalars and arrays of rank 1–4. Rank 3–4 maps the last axis to columns and flattens the earlier axes into rows, with coordinates shown in labels. Scalar printable ASCII text inputs and outputs support declared capacities up to 128, length, code points, literals, case-sensitive equality, selection, concatenation and printable `chr`. General Unicode handling and unbounded execution remain outside this target. Use the reference machine for the full v2 contract.
 
 Each dynamic index is checked per axis. Reads use `CHOOSE` for up to 128 elements. Larger reads use `INDEX` on a contiguous column of validated cells or an immutable copy of the current array. A dynamic write normally selects a new value for each element. A write consumed only by scalar reads within the same block instead retains an immutable pending update and compares the read/write coordinates. Its index validation still executes immediately, even if a later read selects another position. Whole-array outputs, calls and control-flow transfers use the original expansion. Neither optimization consults sample inputs.
 

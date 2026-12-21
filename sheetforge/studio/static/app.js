@@ -1,51 +1,161 @@
 "use strict";
-const $ = (id) => document.getElementById(id);
-let token = "",
-  examples = [],
-  revision = 0,
-  schema = null,
-  busy = false;
-const el = (tag, text) => {
-  const node = document.createElement(tag);
-  if (text !== undefined) node.textContent = text;
-  return node;
+const $ = id => document.getElementById(id);
+const el = (tag,text,cls) => {
+  const n=document.createElement(tag);
+  if(text!==undefined)n.textContent=text;
+  if(cls)n.className=cls;
+  return n;
 };
+const paths={
+  book:"M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20",
+  library:"M3 4H10V11H3ZM14 4H21V11H14ZM3 15H10V21H3ZM14 15H21V21H14Z",
+  down:"M6 9L12 15L18 9",arrow:"M3 12H21M15 6L21 12L15 18",
+  play:"M6 4L20 12L6 20Z",sheet:"M14 2H4V22H20V8ZM14 2V8H20M8 12H16M8 16H16M12 12V19",
+  code:"M7 6L1 12L7 18M17 6L23 12L17 18M14 3L10 21",
+  reset:"M3 4V10H9M3 10A9 9 0 1 1 5 18",
+  copy:"M9 9H21V21H9ZM5 15H3V3H15V5",
+  expand:"M9 3H3V9M15 3H21V9M3 15V21H9M21 15V21H15",
+  shrink:"M3 9H9V3M15 3V9H21M3 15H9V21M15 21V15H21",
+  sync:"M3 4V10H9M3 10A9 9 0 0 1 19 6M21 20V14H15M21 14A9 9 0 0 1 5 18",
+  inputs:"M3 5H21V19H3ZM7 9H11M7 14H17",
+  settings:"M3 7H8M12 7H21M3 17H13M17 17H21M8 5H12V9H8ZM13 15H17V19H13Z",
+  grid:"M3 3H21V21H3ZM3 10H21M10 3V21",chart:"M4 19V12M10 19V4M16 19V9M22 19V14",
+  shield:"M12 2L21 6V11Q21 18 12 22Q3 18 3 11V6ZM8 12L11 15L16 9",
+  close:"M5 5L19 19M19 5L5 19",download:"M12 3V15M7 10L12 15L17 10M3 15V21H21V15",
+  check:"M4 12L10 18L20 6"
+};
+const svgNS="http://www.w3.org/2000/svg";
+function icon(name) {
+  const svg=document.createElementNS(svgNS,"svg"),path=document.createElementNS(svgNS,"path");
+  for (const [a,v] of Object.entries({viewBox:"0 0 24 24",class:"icon",fill:"none",stroke:"currentColor","stroke-width":"1.8","stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true"}))svg.setAttribute(a,v);
+  path.setAttribute("d",paths[name]);svg.append(path);
+  return svg;
+}
+document.querySelectorAll("[data-icon]").forEach(n=>n.prepend(icon(n.dataset.icon)));
+
+let token="",examples=[],revision=0,busy=false,schema=null,active=null;
+const source=$("source"),samplePicker=$("example");
+function badge(text,cls="") {
+  $("status").textContent=text;
+  $("status").className=cls;
+}
+function tab(plan) {
+  $("viewPlan").setAttribute("aria-pressed",String(plan));
+  $("viewOutput").setAttribute("aria-pressed",String(!plan));
+  $("metrics").hidden=!plan;
+  $("outputs").hidden=plan;
+}
 function invalidate() {
   revision++;
-  $("result").hidden = true;
-  $("download").hidden = true;
+  for(const id of ["result","busy","error","download"])$(id).hidden=true;
   $("download").removeAttribute("href");
-  $("error").hidden = true;
-  $("position").textContent = "";
-}
-function lines() {
-  $("lines").textContent = $("source")
-    .value.split("\n")
-    .map((_, i) => i + 1)
-    .join("\n");
-}
-function error(info) {
-  $("result").hidden = true;
-  $("download").hidden = true;
-  $("error").hidden = false;
-  $("error").textContent =
-    typeof info === "string"
-      ? info
-      : `${info.kind}: ${info.message}\n${info.hint}`;
-  if (info.line) {
-    const parts = $("source").value.split("\n");
-    const start = parts
-      .slice(0, info.line - 1)
-      .reduce((n, l) => n + l.length + 1, 0);
-    $("source").focus();
-    $("source").setSelectionRange(
-      start,
-      start + (parts[info.line - 1] || "").length,
-    );
-    $("position").textContent =
-      `Line ${info.line}, UTF-8 column ${info.column}`;
+  $("viewOutput").disabled=$("viewPlan").disabled=true;
+  tab(false);
+  $("empty").hidden=busy;
+  badge(busy?"Working…":"Edited");
+  if(busy){
+    $("busy").hidden=false;
+    $("busy").textContent="Finishing the previous request. Its output will be discarded.";
   }
 }
+function lock(on) {
+  busy=on;
+  for (const id of ["sync","preview","export","reset","example"])$(id).disabled=on;
+}
+function jump(line) {
+  const rows=source.value.split("\n");
+  const start=rows.slice(0,line-1).reduce((n,s)=>n+s.length+1,0);
+  source.focus();
+  source.setSelectionRange(start,start+(rows[line-1]||"").length);
+  source.scrollTop=Math.max(0,(line-4)*parseFloat(getComputedStyle(source).lineHeight));
+}
+function error(info) {
+  $("busy").hidden=$("empty").hidden=$("result").hidden=$("download").hidden=true;
+  $("error").hidden=false;
+  $("error").textContent=typeof info==="string"?info:[info.message,info.hint].filter(Boolean).join("\n");
+  badge(info.kind||"Check input","fail");
+  if(info.line){
+    jump(info.line);
+    $("position").textContent="Line "+info.line+", UTF-8 column "+info.column;
+  }
+}
+function position(){
+  const before=source.value.slice(0,source.selectionStart).split("\n");
+  $("position").textContent="Ln "+before.length+", Col "+(before.at(-1).length+1);
+}
+function align(){
+  $("lines").scrollTop=$("highlight").scrollTop=source.scrollTop;
+  $("highlight").scrollLeft=source.scrollLeft;
+}
+// Token colors are only a reading aid. Python parsing stays on the server.
+function paint(){
+  const text=source.value,count=text.split("\n").length;
+  $("modified").hidden=text===active?.source;
+  $("linecount").textContent=count+" lines";
+  $("lines").textContent=Array.from({length:count},(_,i)=>i+1).join("\n");
+  const fragment=document.createDocumentFragment();
+  const lex=/#.*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\b(?:0x[\da-fA-F]+|0b[01]+|\d[\d_]*)\b|\b[A-Za-z_]\w*\b/g;
+  let at=0;
+  for(const part of text.matchAll(lex)){
+    const word=part[0];
+    let cls;
+    if(word.startsWith("#"))cls="comment";
+    else if(/^["']/.test(word))cls="str";
+    else if(/^\d/.test(word))cls="num";
+    else if(/^(def|if|elif|else|while|for|in|and|not|or|return|assert|continue|break|True|False|None|pass)$/.test(word))cls="kw";
+    else if(/^(int|bool|str|tuple|range|len|min|max|abs|ord|chr|sum|zip|enumerate|any|all|reversed)$/.test(word))cls="builtin";
+    else if(text[part.index+word.length]==="(")cls="fn";
+    if(!cls)continue;
+    fragment.append(text.slice(at,part.index),el("span",word,cls));
+    at=part.index+word.length;
+  }
+  fragment.append(text.slice(at)+"\n");
+  $("highlight").replaceChildren(fragment);
+  align();position();
+}
+let paintFrame;
+source.addEventListener("input",()=>{invalidate();cancelAnimationFrame(paintFrame);paintFrame=requestAnimationFrame(paint)});
+source.addEventListener("scroll",align);
+source.addEventListener("selectionchange",position);
+source.addEventListener("keydown",e=>{
+  if(e.key==="Tab"&&!e.shiftKey){
+    e.preventDefault();
+    source.setRangeText("    ",source.selectionStart,source.selectionEnd,"end");
+    invalidate();paint();
+  }
+});
+function expand(){
+  const full=document.querySelector(".editor").classList.toggle("full");
+  const toggle=$("expand");
+  toggle.setAttribute("aria-pressed",String(full));
+  toggle.title=full?"Restore editor (Esc)":"Expand the editor";
+  toggle.setAttribute("aria-label",toggle.title);
+  toggle.replaceChildren(icon(full?"shrink":"expand"));
+  source.focus();align();
+}
+$("expand").onclick=expand;
+document.addEventListener("keydown",e=>{
+  if(document.querySelector("dialog[open]"))return;
+  if(e.key==="Escape"&&document.querySelector(".full"))expand();
+  if((e.ctrlKey||e.metaKey)&&e.key==="Enter"){
+    e.preventDefault();
+    if(document.querySelector(".full"))expand();
+    $("preview").click();
+  }
+});
+$("copy").onclick=async()=>{
+  try{
+    await navigator.clipboard.writeText(source.value);
+    $("copy").replaceChildren(icon("check"));
+    setTimeout(()=>$("copy").replaceChildren(icon("copy")),1400);
+  }catch{source.focus();source.select()}
+};
+for(const [id,target] of [["guide","help"],["settings","options"],["reset","restore"]]){
+  $(id).onclick=()=>$(target).showModal();
+}
+document.querySelectorAll(".close").forEach(n=>n.onclick=()=>n.closest("dialog").close());
+$("viewPlan").onclick=()=>tab(true);
+$("viewOutput").onclick=()=>tab(false);
 async function post(path, data) {
   const body = JSON.stringify(data);
   if (new Blob([body]).size > 1048576)
@@ -77,6 +187,7 @@ function form(info, values = {}) {
   schema = info;
   $("function").textContent = info.name;
   $("inputs").replaceChildren();
+  if(!info.inputs.length)$("inputs").append(el("span","This function takes no inputs.","sub"));
   for (const port of info.inputs) {
     const label = el("label", port.name);
     label.append(el("small", port.type));
@@ -88,12 +199,13 @@ function form(info, values = {}) {
       : zero(port);
     input.value = input.dataset.text === "true" ? value : JSON.stringify(value);
     input.addEventListener("input", invalidate);
+    if (port.shape.length) input.rows=port.shape.length===1?1:3;
     label.append(input);
     $("inputs").append(label);
   }
 }
 function values() {
-  const result = {};
+  const result = Object.create(null);
   for (const node of $("inputs").querySelectorAll("input,textarea")) {
     try {
       result[node.dataset.name] =
@@ -104,189 +216,193 @@ function values() {
   }
   return result;
 }
-async function inspect(defaults) {
-  const rev = revision;
-  try {
-    const info = await post("/api/inspect", { source: $("source").value });
-    if (rev === revision) form(info, defaults);
-  } catch (err) {
-    if (rev === revision) error(err);
-  }
+
+function flattenRows(value,coords=[]){
+  if(!Array.isArray(value[0]))return [[coords,value]];
+  return value.flatMap((v,i)=>flattenRows(v,[...coords,i]));
 }
-function flattenRows(value, coords = []) {
-  if (!Array.isArray(value[0])) return [[coords, value]];
-  return value.flatMap((v, i) => flattenRows(v, [...coords, i]));
+function matrix(port,value){
+  const fig=el("figure",undefined,"render"),canvas=el("canvas");
+  const [h,w]=port.shape,scale=12,border=4;
+  canvas.width=(w+2*border)*scale;
+  canvas.height=(h+2*border)*scale;
+  canvas.setAttribute("aria-label",port.name+" bitmap, "+w+" by "+h);
+  canvas.setAttribute("role","img");
+  const ctx=canvas.getContext("2d");
+  ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle="#101714";
+  value.forEach((row,y)=>row.forEach((v,x)=>{
+    if(v===1||v===true)ctx.fillRect((x+border)*scale,(y+border)*scale,scale,scale);
+  }));
+  fig.append(canvas,el("figcaption",port.name+" · "+w+" × "+h));
+  return fig;
 }
-function display(result) {
-  $("result").hidden = false;
-  $("status").textContent =
-    result.status +
-    (result.fault ? ` · ${result.fault.origin} ${result.fault.message}` : "");
-  $("outputs").replaceChildren();
-  for (const port of result.interface.outputs) {
-    if (!Object.hasOwn(result.outputs, port.name)) continue;
-    const value = result.outputs[port.name],
-      section = el("div");
-    section.className = "output";
-    section.append(el("strong", `${port.name} · ${port.type}`));
-    if (port.name === $("bitmap").value.trim() && port.shape.length === 2) {
-      const canvas = el("canvas"),
-        scale = 8;
-      canvas.width = port.shape[1] * scale;
-      canvas.height = port.shape[0] * scale;
-      const ctx = canvas.getContext("2d");
-      ctx.fillStyle = "white";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.fillStyle = "#111";
-      value.forEach((row, y) =>
-        row.forEach((v, x) => {
-          if (v === 1 || v === true)
-            ctx.fillRect(x * scale, y * scale, scale, scale);
-        }),
-      );
-      section.append(canvas);
-    } else if (Array.isArray(value)) {
-      const table = el("table");
-      const rows =
-        port.shape.length === 1
-          ? value.map((v, i) => [[i], [v]])
-          : flattenRows(value);
-      rows.slice(0, 256).forEach(([coord, row]) => {
-        const tr = el("tr");
-        tr.append(el("th", `[${coord.join(",")}]`));
-        row.forEach((v) => tr.append(el("td", String(v))));
-        table.append(tr);
-      });
-      section.append(table);
-      if (rows.length > 256)
-        section.append(
-          el(
-            "p",
-            `Preview shows 256 of ${rows.length} rows; the workbook contains every row.`,
-          ),
-        );
-    } else
-      section.append(
-        el(
-          "pre",
-          typeof value === "string" ? JSON.stringify(value) : String(value),
-        ),
-      );
-    $("outputs").append(section);
-  }
-  const c = result.cost;
-  $("metrics").textContent =
-    `${c.formulas.toLocaleString()} formulas · ${c.helper_rows.toLocaleString()} helper rows\n${c.expanded_visits.toLocaleString()} expanded visits · ${result.steps.toLocaleString()} visits for these inputs\n${result.elapsed_s}s · helpers ${c.helper_formulas} / results ${c.result_formulas} / bitmap ${c.bitmap_formulas}\nLargest source locations:\n${c.hotspots.map((h) => `${h.origin}: ${h.rows} rows, ${h.formulas} formulas`).join("\n")}`;
-  if (result.download) {
-    $("download").href = result.download;
-    $("download").hidden = false;
-    $("download").download = "SheetForge.xlsx";
-  }
+function bars(values){
+  const chart=document.createElementNS(svgNS,"svg");
+  chart.classList.add("spark");
+  chart.setAttribute("viewBox","0 0 "+(values.length*10)+" 44");
+  chart.setAttribute("preserveAspectRatio","none");
+  chart.setAttribute("aria-hidden","true");
+  const top=Math.max(0,...values),bottom=Math.min(0,...values);
+  const y=v=>42-40*(v-bottom)/(top-bottom||1);
+  values.forEach((v,i)=>{
+    const bar=document.createElementNS(svgNS,"rect");
+    for(const [attr,n] of Object.entries({x:10*i+1,y:Math.min(y(0),y(v)),width:8,height:Math.max(1,Math.abs(y(v)-y(0))),rx:1,fill:v<0?"#db9375":"#40ab88"}))bar.setAttribute(attr,n);
+    chart.append(bar);
+  });
+  return chart;
 }
-async function run(mode) {
-  if (busy) return;
-  invalidate();
-  const rev = revision;
-  busy = true;
-  $("example").disabled = $("sync").disabled = true;
-  $("preview").disabled = $("export").disabled = true;
-  $("busy").textContent =
-    mode === "export"
-      ? "Compiling native formulas and auditing the workbook…"
-      : "Computing IR and planning the workbook…";
-  try {
-    const info = await post("/api/inspect", { source: $("source").value });
-    if (rev !== revision) return;
-    if (
-      !schema ||
-      JSON.stringify(info.inputs) !== JSON.stringify(schema.inputs)
-    ) {
-      form(info);
-      throw "The signature changed. Check the generated inputs, then compile again.";
+function readout(port,value,compact){
+  const box=el("div",undefined,"value");
+  const title=el("strong",port.name),type=el("small",port.type);
+  if(!Array.isArray(value)){
+    box.append(title,type,el("pre",typeof value==="string"?JSON.stringify(value):String(value)));
+    return box;
+  }
+  const details=el("details"),summary=el("summary"),scroll=el("div",undefined,"scroll");
+  summary.append(title,type,icon("down"));
+  details.append(summary,scroll);
+  const rows=port.shape.length===1?value.map((v,i)=>[[i],[v]]):flattenRows(value);
+  const table=el("table");
+  rows.slice(0,256).forEach(([coord,row])=>{
+    const tr=el("tr");tr.append(el("th","["+coord.join(",")+"]"));
+    row.forEach(v=>tr.append(el("td",String(v))));table.append(tr);
+  });
+  scroll.append(table);
+  if(rows.length>256)scroll.append(el("p","Showing 256 of "+rows.length+" rows.","sub"));
+  details.open=!compact;
+  box.append(details);
+  if(value.length<=100&&value.every(Number.isInteger))box.append(bars(value));
+  return box;
+}
+function plan(result){
+  const c=result.cost,root=$("metrics");
+  root.replaceChildren(el("h3","Formula breakdown"));
+  function row(name,suffix){
+    const div=el("div",undefined,"metric");
+    div.append(name,el("b",suffix));root.append(div);
+  }
+  const fmt=n=>n.toLocaleString("en-US");
+  row("Helpers",fmt(c.helper_formulas));
+  row("Result cells",fmt(c.result_formulas));
+  row("Bitmap view",fmt(c.bitmap_formulas));
+  row("Expanded block visits",fmt(c.expanded_visits));
+  row("Visits with these inputs",fmt(result.steps));
+  if(c.hotspots.length)root.append(el("h3","Largest source locations"));
+  for(const h of c.hotspots){
+    const line=/Python (\d+):/.exec(h.origin);
+    let label=h.origin;
+    if(line){
+      label=el("button",h.origin);label.onclick=()=>jump(Number(line[1]));
     }
-    schema = info;
-    $("function").textContent = info.name;
-    const data = {
-      source: $("source").value,
-      values: values(),
-      steps: $("steps").value ? Number($("steps").value) : null,
-      max_rows: $("maxRows").value ? Number($("maxRows").value) : null,
-      bitmap: $("bitmap").value.trim() || null,
-    };
-    const result = await post(`/api/${mode}`, data);
-    if (rev === revision) display(result);
-  } catch (err) {
-    if (rev === revision) error(err);
-  } finally {
-    busy = false;
-    $("example").disabled = $("sync").disabled = false;
-    $("preview").disabled = $("export").disabled = false;
-    $("busy").textContent =
-      rev === revision
-        ? ""
-        : "Source or inputs changed. Compile again for the current version.";
+    row(label,fmt(h.rows)+" rows · "+fmt(h.formulas)+" formulas");
+  }
+  $("stats").replaceChildren();
+  for(const [label,n] of [["Formulas",fmt(c.formulas)],["Helper rows",fmt(c.helper_rows)],result.elapsed_s===undefined?["IR visits",fmt(result.steps)]:["Elapsed",Number(result.elapsed_s).toFixed(2)+" s"]]){
+    const div=el("div",undefined,"stat");
+    div.append(el("span",label),el("strong",n));$("stats").append(div);
   }
 }
-$("source").addEventListener("input", () => {
-  invalidate();
-  lines();
-});
-$("source").addEventListener("scroll", () => {
-  $("lines").scrollTop = $("source").scrollTop;
-});
-$("source").addEventListener("keydown", (e) => {
-  if (e.key === "Tab") {
-    e.preventDefault();
-    const s = e.target,
-      start = s.selectionStart,
-      end = s.selectionEnd;
-    s.setRangeText("    ", start, end, "end");
-    invalidate();
-    lines();
+function display(result,sample=false){
+  $("empty").hidden=$("busy").hidden=$("error").hidden=true;
+  $("result").hidden=false;
+  $("viewPlan").disabled=$("viewOutput").disabled=false;
+  const ok=result.status==="RETURNED";
+  badge(sample?"Sample result":ok?"IR · RETURNED":result.status,!ok?"fail":sample?"":"ok");
+  const outputs=$("outputs"),values=el("div",undefined,"readouts");
+  outputs.className="";outputs.replaceChildren();
+  const ports=result.interface.outputs.filter(p=>Object.hasOwn(result.outputs,p.name));
+  const image=ports.find(p=>p.name===$("bitmap").value.trim()&&p.shape.length===2);
+  if(image){
+    outputs.className="withgrid"+(ports.length===1?" onlygrid":"");
+    outputs.append(matrix(image,result.outputs[image.name]));
   }
-});
-for (const id of ["steps", "maxRows", "bitmap"])
-  $(id).addEventListener("input", invalidate);
-$("sync").addEventListener("click", () => {
-  const defaults = schema
-    ? (() => {
-        try {
-          return values();
-        } catch {
-          return {};
-        }
-      })()
-    : {};
-  invalidate();
-  inspect(defaults);
-});
-$("preview").addEventListener("click", () => run("preview"));
-$("export").addEventListener("click", () => run("export"));
-async function choose() {
-  const example = examples.find((e) => e.id === $("example").value);
-  invalidate();
-  $("source").value = example.source;
-  $("steps").value = example.steps || "";
-  $("maxRows").value = "";
-  $("bitmap").value = example.bitmap || "";
-  lines();
-  await inspect(example.values);
+  if(result.fault){
+    const f=result.fault;
+    values.append(el("h3",result.status),el("p",[f.origin,f.message].filter(Boolean).join(" · ")));
+  }
+  for(const p of ports)if(p!==image)values.append(readout(p,result.outputs[p.name],!!image));
+  outputs.append(values);plan(result);
+  if(result.download){
+    $("download").href=result.download;
+    $("download").download="SheetForge.xlsx";
+    $("download").hidden=false;
+  }
 }
-$("example").addEventListener("change", choose);
-fetch("/api/config")
-  .then((r) => r.json())
-  .then((config) => {
-    token = config.token;
-    examples = config.examples;
-    for (const item of examples) {
-      const option = el("option", item.title);
-      option.value = item.id;
-      $("example").append(option);
+function preserved(){
+  const data=Object.create(null);
+  for(const n of $("inputs").querySelectorAll("[data-name]")){
+    try{data[n.dataset.name]=n.dataset.text==="true"?n.value:JSON.parse(n.value)}catch{}
+  }
+  return data;
+}
+function waiting(text){
+  $("empty").hidden=true;
+  $("busy").hidden=false;$("busy").textContent=text;badge("Working…");
+}
+async function inspect(defaults){
+  lock(true);
+  const rev=revision;
+  waiting("Reading the function signature…");
+  try{
+    const info=await post("/api/inspect",{source:source.value});
+    if(rev!==revision)return;
+    form(info,defaults);
+    $("busy").hidden=true;$("empty").hidden=false;badge("Ready");
+  }catch(e){if(rev===revision)error(e)}
+  finally{lock(false);if(rev!==revision)invalidate()}
+}
+async function run(mode){
+  if(busy)return;
+  invalidate();lock(true);
+  const rev=revision;
+  waiting(mode==="export"?"Compiling formulas and auditing the workbook…":"Running the IR and planning Excel formulas…");
+  try{
+    const info=await post("/api/inspect",{source:source.value});
+    if(rev!==revision)return;
+    if(!schema||JSON.stringify(schema.inputs)!==JSON.stringify(info.inputs)){
+      form(info,preserved());
+      throw "The signature changed. Check the refreshed inputs and try again.";
     }
-    choose();
-  })
-  .catch(() =>
-    error(
-      "The local service is unavailable. Restart python -m sheetforge.studio and reload.",
-    ),
-  );
+    schema=info;
+    $("function").textContent=info.name;
+    for(const key of ["steps","maxRows"]){
+      if(!$(key).checkValidity())throw "Check the numeric limits under Options.";
+    }
+    const data={source:source.value,values:values(),
+      steps:$("steps").value?Number($("steps").value):null,
+      max_rows:$("maxRows").value?Number($("maxRows").value):null,
+      bitmap:$("bitmap").value.trim()||null};
+    const result=await post("/api/"+mode,data);
+    if(rev===revision)display(result);
+  }catch(e){if(rev===revision)error(e)}
+  finally{lock(false);if(rev!==revision)invalidate()}
+}
+for(const id of ["steps","maxRows","bitmap"])$(id).addEventListener("input",invalidate);
+$("sync").onclick=()=>{invalidate();inspect(preserved())};
+$("preview").onclick=()=>run("preview");
+$("export").onclick=()=>run("export");
+function choose(){
+  active=examples.find(e=>e.id===samplePicker.value);
+  invalidate();
+  source.value=active.source;
+  source.scrollTop=source.scrollLeft=0;
+  source.setSelectionRange(0,0);
+  $("filename").textContent=active.id+".py";
+  $("steps").value=active.steps||"";
+  $("maxRows").value="";
+  $("bitmap").value=active.bitmap||"";
+  paint();
+  if(active.sample){
+    form(active.sample.interface,active.values);
+    display(active.sample,true);
+  }else inspect(active.values);
+}
+$("confirmReset").onclick=()=>{$("restore").close();choose()};
+samplePicker.onchange=choose;
+lock(true);
+fetch("/api/config").then(r=>r.json()).then(config=>{
+  token=config.token;examples=config.examples;
+  samplePicker.replaceChildren(...examples.map(e=>new Option(e.title,e.id)));
+  lock(false);choose();
+}).catch(()=>{lock(true);error("The local service is unavailable. Restart python -m sheetforge.studio and reload.")});

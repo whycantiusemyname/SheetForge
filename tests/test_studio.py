@@ -55,6 +55,12 @@ class StudioTests(unittest.TestCase):
         qr = next(e for e in config["examples"] if e["id"] == "qr_v3")
         self.assertEqual(qr["values"]["message"], "https://codeolympics.com/winter-2026/")
         self.assertEqual(qr["bitmap"], "matrix")
+        self.assertEqual(qr["sample"]["status"], "RETURNED")
+        self.assertNotIn("download", qr["sample"])
+        self.assertEqual(qr["sample"]["outputs"]["chosen_mask"], 2)
+        self.assertEqual(self.request("/legacy.xlsx")[0], 404)
+        for example in config["examples"]:
+            self.assertEqual(example["sample"]["interface"]["name"], example["id"])
         self.assertEqual(config["token"], self.server.token)
 
     def test_unknown_function_two_exports_and_edit_semantics(self):

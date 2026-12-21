@@ -7,7 +7,7 @@ outputs/*
 !outputs/winter26-precision/
 outputs/winter26-precision/*
 *.xlsx
-!outputs/winter26-precision/SheetForge.xlsx
+!tests/fixtures/trace.xlsx
 !outputs/winter26-precision/SheetForge-QR.xlsx
 !outputs/winter26-precision/SheetForge-Weighted.xlsx
 !outputs/winter26-precision/SheetForge-Routes.xlsx

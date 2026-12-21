@@ -62,7 +62,7 @@ Generate fixed formula fragments for each node. Enable only the node selected by
 
 The selector on Run is downstream of the calculation. A blank selection follows the last active step. A value outside the current history shows **Invalid step** and leaves the answer intact. The selected node identifies the corresponding source line and a contiguous list of operations. For each operation, the inspector reads input variables from the previous snapshot, earlier temporaries from the same step and the output from the actual helper column. The first failing operation shows its status and suppresses the rest. The inspector never re-executes the program.
 
-For example, at step 4 of the [search](examples/lower_bound.py) with target 8, the inspector shows AT reading index 2 and yielding 5. The comparison reads 5 and 8, produces TRUE and sends control to node 5. Both bounds stay unchanged until the next step. The [sample workbook](outputs/winter26-precision/SheetForge.xlsx) opens at this exact decision with a different target, so one edit reveals both paths.
+For example, at step 4 of the [search](examples/lower_bound.py) with target 8, the inspector shows AT reading index 2 and yielding 5. The comparison reads 5 and 8, produces TRUE and sends control to node 5. Both bounds stay unchanged until the next step. The [sample workbook](tests/fixtures/trace.xlsx) opens at this exact decision with a different target, so one edit reveals both paths.
 
 ### Reference trace for M1
 

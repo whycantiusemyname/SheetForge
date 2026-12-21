@@ -55,7 +55,7 @@ The [native Excel report](docs/qr-excel-verification.json) records the same 255 
 
 ## Check the shipped workbook
 
-The [sample](outputs/winter26-precision/SheetForge.xlsx) contains 6,137 formula cells and occupies 79,370 bytes. The [documented compile command](README.md#compile-a-function) reproduced it byte for byte on the test machine. Its SHA-256 is `946ff5ff4d4271c25ce04cf8d8a2ee3e3e2e787c9afed9d7e9767b35445771eb`. The portable regression compares decompressed package parts, since ZIP compression can vary between environments.
+The [sample](tests/fixtures/trace.xlsx) contains 6,137 formula cells and occupies 79,370 bytes. The original compile command reproduced it byte for byte on the test machine. Its SHA-256 is `946ff5ff4d4271c25ce04cf8d8a2ee3e3e2e787c9afed9d7e9767b35445771eb`. The portable regression compares decompressed package parts, since ZIP compression can vary between environments.
 
 Separately from the totals above, the following walkthrough used the shipped file in a read-only Excel instance. Each edit occurred in memory. Closing without saving preserved the original file hash.
 

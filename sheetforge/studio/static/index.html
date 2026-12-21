@@ -1,100 +1,117 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>SheetForge · Python to Excel</title>
-    <link rel="stylesheet" href="/style.css" />
-    <script src="/app.js" defer></script>
-  </head>
-  <body>
-    <header>
-      <a class="brand" href="/"
-        >Sheet<span>Forge</span><small>LOCAL STUDIO</small></a
-      >
-      <p>Python in. A living spreadsheet out.</p>
-      <a href="/legacy.xlsx">Explore v1 ↗</a>
-    </header>
-    <main>
-      <section class="intro">
-        <div>
-          <p class="eyebrow">NATIVE FORMULAS · ZERO RUNTIME</p>
-          <h1>Make your logic editable.</h1>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SheetForge Studio · Python to Excel</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23087551' d='M0 21L16 13 32 21 16 29Z'/%3E%3Cpath fill='%2322b580' d='M0 14L16 6 32 14 16 22Z'/%3E%3Cpath fill='%238ce9bd' d='M0 7L16 0 32 7 16 15Z'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <header><div class="wrap bar">
+    <div class="brand">
+      <svg width="35" height="35" viewBox="0 0 36 36" aria-hidden="true">
+        <path fill="#0a694e" d="M2 22 18 14 34 22 18 31Z"/>
+        <path fill="#22b580" d="M2 15 18 7 34 15 18 24Z"/>
+        <path fill="#93f3c1" d="M2 8 18 0 34 8 18 17Z"/>
+        <path fill="#093f34" d="m12 8 6-3 6 3-6 3Z"/>
+      </svg>SheetForge <span>Studio</span>
+    </div>
+    <div class="headlinks">
+      <span id="local"><i></i>Local session</span>
+      <button data-icon="book" id="guide">Quick guide</button>
+    </div>
+  </div></header>
+  <main class="wrap">
+    <div class="actions">
+      <div class="program">
+        <div class="pick">
+          <span data-icon="library"></span>
+          <select id="example" aria-label="Example" disabled><option>Loading examples</option></select>
+          <span data-icon="down"></span>
         </div>
-        <p>
-          Compile a typed Python function into an ordinary workbook.<br />Change
-          its inputs in desktop Excel. Everything recalculates offline.
-        </p>
-      </section>
-      <div class="workspace">
-        <section class="editor">
-          <div class="toolbar">
-            <label for="example">SOURCE</label
-            ><select id="example" aria-label="Example"></select
-            ><button id="sync" type="button">Read signature</button>
-          </div>
-          <div class="code">
-            <pre id="lines" aria-hidden="true">1</pre>
-            <textarea
-              id="source"
-              spellcheck="false"
-              aria-label="Python source"
-            ></textarea>
-          </div>
-          <div class="editor-foot">
-            Typed Python subset · never executed as Python<span
-              id="position"
-            ></span>
-          </div>
-        </section>
-        <section class="controls">
-          <p class="eyebrow">01 / INPUTS</p>
-          <h2 id="function">Your function</h2>
-          <div id="inputs"></div>
-          <details>
-            <summary>Advanced export options</summary>
-            <label
-              >Block-visit budget
-              <input
-                id="steps"
-                type="number"
-                min="1"
-                max="4096"
-                placeholder="Static expansion" /></label
-            ><label
-              >Maximum helper rows
-              <input id="maxRows" type="number" min="1" max="400000"
-                     placeholder="240000 (default), up to 400000"
-            /></label><label
-              >Bitmap result
-              <input id="bitmap" placeholder="Optional result name"
-            /></label>
-            <p>
-              Use an explicit budget for input-dependent loops. It applies to
-              both the preview and Excel.
-            </p>
-          </details>
-          <div class="actions">
-            <button id="preview" type="button">Preview</button
-            ><button id="export" class="primary" type="button">
-              Compile XLSX ↓
-            </button>
-          </div>
-          <p id="busy" role="status"></p>
-          <a id="download" class="download" hidden>Download workbook ↓</a>
-          <div id="error" role="alert" hidden></div>
-          <div id="result" hidden>
-            <p class="eyebrow">02 / IR COMPUTATION RESULT</p>
-            <div id="status"></div>
-            <div id="outputs"></div>
-            <div id="metrics"></div>
-          </div>
-        </section>
+        <span class="flow">Python <span data-icon="arrow"></span> Excel</span>
       </div>
-      <footer>
-        Source and inputs stay on this computer. Exported files contain native
-        formulas, not cached answers.<span>Code Olympics · Precision</span>
-      </footer>
-    </main>
-  </body>
+      <div class="buttons">
+        <button class="btn" id="preview" data-icon="play" disabled title="Preview (Ctrl + Enter)">Preview</button>
+        <button class="btn primary" id="export" data-icon="sheet" disabled>Compile XLSX</button>
+      </div>
+    </div>
+    <div class="workspace">
+      <section class="editor" aria-label="Source editor">
+        <div class="tabbar">
+          <div class="filename"><span data-icon="code"></span><span id="filename">source.py</span><i hidden id="modified" title="Modified"></i></div>
+          <div class="tools">
+            <button id="reset" data-icon="reset" title="Restore the example" aria-label="Restore the example"></button>
+            <button id="copy" data-icon="copy" title="Copy source" aria-label="Copy source"></button>
+            <button id="expand" data-icon="expand" title="Expand the editor" aria-label="Expand the editor" aria-pressed="false"></button>
+          </div>
+        </div>
+        <div class="code">
+          <pre aria-hidden="true" id="lines">1</pre>
+          <div class="text">
+            <pre id="highlight" aria-hidden="true"></pre>
+            <textarea id="source" wrap="off" aria-label="Python source" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
+          </div>
+        </div>
+        <div class="editorfoot">
+          <span id="position">Ln 1, Col 1</span><span id="linecount"></span>
+          <span class="spacer"></span>
+          <button id="sync" data-icon="sync" disabled>Read signature</button>
+        </div>
+      </section>
+      <aside>
+        <section class="panel form">
+          <div class="row">
+            <h2 data-icon="inputs">Inputs</h2>
+            <code id="function"></code>
+            <button id="settings" data-icon="settings">Options</button>
+          </div>
+          <div id="inputs"></div>
+        </section>
+        <section class="panel output">
+          <div class="row tabs">
+            <button id="viewOutput" data-icon="grid" aria-pressed="true">Output</button>
+            <button id="viewPlan" data-icon="chart" aria-pressed="false">Excel plan</button>
+            <span id="status" role="status">Ready</span>
+          </div>
+          <div id="busy" role="status" hidden></div>
+          <div id="error" role="alert" hidden></div>
+          <div id="empty" hidden><span data-icon="grid"></span><strong>Ready to run</strong><p>Preview your inputs to see the result and formula count.</p></div>
+          <div id="result" hidden>
+            <div id="outputs"></div>
+            <div id="metrics" hidden></div>
+            <div class="stats" id="stats"></div>
+          </div>
+          <a class="btn primary" id="download" data-icon="download" hidden>Download workbook</a>
+        </section>
+      </aside>
+    </div>
+    <footer><span data-icon="shield">Runs locally · No macros or add-ins</span><span>Code Olympics 2026 <b>/</b> Precision</span></footer>
+  </main>
+  <dialog id="options">
+    <div class="row"><h2 data-icon="settings">Compiler options</h2><button class="close" data-icon="close" aria-label="Close options"></button></div>
+    <label>Block-visit budget<input id="steps" type="number" min="1" max="4096" placeholder="Static expansion"></label>
+    <p>For input-dependent loops, set a limit from 1 to 4,096 visits.</p>
+    <label>Maximum helper rows<input id="maxRows" type="number" min="1" max="400000" placeholder="240000"></label>
+    <p>1 to 400,000 rows. Raising the limit uses more memory for large workbooks.</p>
+    <label>Bitmap result<input id="bitmap" placeholder="Optional matrix name" spellcheck="false"></label>
+    <p>Display a two-dimensional output as a grid of black and white cells.</p>
+    <button class="btn primary close">Done</button>
+  </dialog>
+  <dialog id="help">
+    <div class="row"><h2 data-icon="book">Quick guide</h2><button class="close" data-icon="close" aria-label="Close guide"></button></div>
+    <h3>1. Start with an example</h3><p>Choose a program or paste a typed Python function. Use Read signature to rebuild its inputs. Your code is parsed locally and never executed as Python.</p>
+    <h3>2. Preview the result</h3><p>Each example opens with a saved sample. Edit a value, then click Preview or press Ctrl + Enter to rerun the IR. Use JSON for arrays and plain text for strings. The Excel plan shows the cost of the whole program.</p>
+    <h3>3. Compile and open in Excel</h3><p>Click Compile XLSX, then download the audited file. Open it in desktop Excel with automatic calculation. Edit the blue inputs to run the formulas offline. The QR example accepts 1–53 printable ASCII characters, including https:// for web links.</p>
+    <p>The local service keeps the last eight downloads for up to 30 minutes. Save your workbook before closing the service.</p>
+    <button class="btn primary close">Got it</button>
+  </dialog>
+  <dialog id="restore">
+    <h2>Restore this example?</h2>
+    <p>Your source, inputs and options will be replaced by the original example.</p>
+    <div class="buttons"><button class="btn close">Cancel</button><button class="btn primary" id="confirmReset">Restore</button></div>
+  </dialog>
+</body>
 </html>
