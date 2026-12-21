@@ -179,4 +179,9 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    # A redirected legacy console may not encode the path of an already
+    # published workbook. Keep diagnostics printable and canonical IR lossless.
+    sys.stdout.reconfigure(
+        encoding="utf-8" if "--ir" in sys.argv else None, errors="backslashreplace"
+    )
     raise SystemExit(main())

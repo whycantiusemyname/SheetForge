@@ -66,6 +66,60 @@ def sample_values(seed=120, count=64):
 
 
 class WorksheetFrontEnd(unittest.TestCase):
+    def test_visible_names_decode_once_in_standard_and_strict_workbooks(self):
+        with TemporaryDirectory(dir=EXAMPLES.parent) as tmp:
+            path = Path(tmp) / "source.xlsx"
+            spec = Path(tmp) / "calc.sheet.json"
+            with xlsxwriter.Workbook(path) as book:
+                for add in (2, 3):
+                    page = book.add_worksheet(f"Sheet{add}")
+                    page.write_formula("B1", f"=A1+{add}")
+            with ZipFile(path) as archive:
+                parts = {n: archive.read(n) for n in archive.namelist()}
+
+            def read(name):
+                mapping = {
+                    "name": "calc",
+                    "sheet": name,
+                    "inputs": {"x": ["A1", "Int"]},
+                    "outputs": {"answer": ["B1", "Int"]},
+                }
+                spec.write_text(json.dumps(mapping), encoding="utf-8")
+                return run(load_sheet(spec, path), {"x": 9}).outputs["answer"]
+
+            def save(strict, *, duplicate=False, mixed=False):
+                with ZipFile(path, "w") as archive:
+                    for name, part in parts.items():
+                        if name == "xl/workbook.xml":
+                            part = part.replace(b'"Sheet2"', b'"Data_x005f_x0041_"').replace(
+                                b'"Sheet3"',
+                                b'"Data_x005F_x0041_"'
+                                if duplicate
+                                else b'"Data_x005f_x005f_x005f_x0041_"',
+                            )
+                        if strict and not (mixed and name == "xl/worksheets/sheet1.xml"):
+                            part = part.replace(
+                                b"http://schemas.openxmlformats.org/spreadsheetml/2006/main",
+                                b"http://purl.oclc.org/ooxml/spreadsheetml/main",
+                            ).replace(
+                                b"http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+                                b"http://purl.oclc.org/ooxml/officeDocument/relationships",
+                            )
+                        archive.writestr(name, part)
+
+            for strict in (False, True):
+                save(strict)
+                self.assertEqual(read("Data_x0041_"), 11)
+                self.assertEqual(read("Data_x005f_x0041_"), 12)
+                with self.assertRaisesRegex(ForgeError, "exactly one"):
+                    read("DataA")
+                save(strict, duplicate=True)
+                with self.assertRaisesRegex(ForgeError, "exactly one"):
+                    read("Data_x0041_")
+            save(True, mixed=True)
+            with self.assertRaisesRegex(ForgeError, "namespace"):
+                read("Data_x0041_")
+
     def test_transition_evaluation_is_checked_only_on_the_selected_sheet(self):
         with TemporaryDirectory(dir=EXAMPLES.parent) as tmp:
             path = Path(tmp) / "source.xlsx"

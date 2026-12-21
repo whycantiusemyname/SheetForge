@@ -1,10 +1,14 @@
 import io
 import json
+import os
 import random
+import subprocess
+import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from zipfile import ZipFile
 
 from examples.ir_examples import balances, guarded_divide, histogram, transpose
 from sheetforge.ir import ForgeError
@@ -32,6 +36,30 @@ SAMPLES = EXAMPLES / "v2"
 
 
 class TextForm(unittest.TestCase):
+    def test_redirected_cli_keeps_unicode_ir_and_reports_published_workbook(self):
+        with TemporaryDirectory(dir=EXAMPLES.parent) as tmp:
+            source = Path(tmp) / "calc.py"
+            source.write_text("def 𐐀(x: int): return x + 1", encoding="utf-8")
+            source.with_suffix(".json").write_text('{"x":9}', encoding="utf-8")
+
+            def invoke(*flags):
+                result = subprocess.run(
+                    [sys.executable, "-m", "sheetforge.v2", str(source), *flags],
+                    cwd=EXAMPLES.parent,
+                    env={**os.environ, "PYTHONIOENCODING": "ascii:strict"},
+                    capture_output=True,
+                    timeout=30,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return result.stdout
+
+            self.assertEqual(loads(invoke("--ir").decode("utf-8")).entry, "𐐀")
+            self.assertIn(b"Valid v2 module", invoke("--check"))
+            target = Path(tmp) / "sample-🧪.xlsx"
+            self.assertIn(b"Created", invoke("-o", str(target)))
+            with ZipFile(target) as archive:
+                self.assertIsNone(archive.testzip())
+
     def test_canonical_samples_and_every_converted_program(self):
         for mod in [balances(), histogram(), transpose(), guarded_divide()]:
             path = SAMPLES / (mod.entry + ".sfir")

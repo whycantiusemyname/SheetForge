@@ -24,7 +24,7 @@ Choose a fresh file name. The writer audits the saved formulas against the plan 
 | Option | Meaning |
 |---|---|
 | `-i data.json` | Bind inputs by name. The default is a sibling file such as `balances.json`. |
-| `--check` / `--ir` | Verify, or print canonical text. Typed front ends need no sample values here. |
+| `--check` / `--ir` | Verify, or print canonical UTF-8 text. Typed front ends need no sample values here. |
 | `--trace N` | Record a bounded prefix of block events, including call depth, selected branch and passed values. |
 | `--steps N` | Limit reference execution to N block visits (default 1,000,000). With `--plan` or `-o`, explicitly choose bounded Excel execution (1–4,096). |
 | `--work N` | Limit work in the reference interpreter only. The default is 10,000,000 units. |
@@ -125,6 +125,8 @@ The [layout limits](sheetforge/v2/layout.py) include 64 columns per matrix, 240,
 Use `--bitmap NAME` for one scalar input and a named matrix of up to 64 by 64. A value of 1 or Boolean true displays black. All other values display white. The numeric values remain on Details. The view uses conditional formatting with a white border and prints on one page.
 
 ### Workbook import boundaries
+
+Use the visible Excel tab name in the map. Both standard and Strict Open XML workbooks are supported for the same formula subset. SheetForge decodes escaped tab names once and rejects ambiguous matches.
 
 The importer uses exact integer values. Numeric cells storing `42`, `42.0` and `4.2E1` have the same meaning. Fractions and values outside the integer domain are rejected without rounding.
 

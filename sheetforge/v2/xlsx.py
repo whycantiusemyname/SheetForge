@@ -13,6 +13,8 @@ from .formulas import MAX_CELLS, a1, address
 
 MAIN = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 REL = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+STRICT_MAIN = "{http://purl.oclc.org/ooxml/spreadsheetml/main}"
+STRICT_REL = "{http://purl.oclc.org/ooxml/officeDocument/relationships}"
 PACKAGE = "{http://schemas.openxmlformats.org/package/2006/relationships}"
 MAX_PART = 4 * 1024 * 1024
 _NUMBER = re.compile(r"-?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[Ee][+-]?[0-9]{1,4})?")
@@ -49,29 +51,44 @@ def _xml(archive, name):
     return ET.fromstring(data.decode("utf-8-sig"))
 
 
+def _visible_name(raw):
+    # Excel escapes a literal _x0041_ as _x005f_x0041_. Decode exactly once.
+    text = re.sub(r"_x([0-9a-fA-F]{4})_", lambda m: chr(int(m[1], 16)), raw)
+    # Two escaped UTF-16 code units may encode one supplementary character.
+    return text.encode("utf-16-le", "surrogatepass").decode("utf-16-le")
+
+
 def _sheet_path(archive, name):
     root = _xml(archive, "xl/workbook.xml")
-    for settings in root.findall(MAIN + "calcPr"):
+    if root.tag == MAIN + "workbook":
+        ns, rel = MAIN, REL
+    elif root.tag == STRICT_MAIN + "workbook":
+        ns, rel = STRICT_MAIN, STRICT_REL
+    else:
+        raise ForgeError("Unsupported workbook namespace.")
+    for settings in root.findall(ns + "calcPr"):
         if settings.get("fullPrecision", "1").strip() not in ("1", "true"):
             raise ForgeError(
                 "This workbook uses precision as displayed. Import requires full precision."
             )
-    matches = [s for s in root.findall(f"{MAIN}sheets/{MAIN}sheet") if s.get("name") == name]
+    matches = [
+        s for s in root.findall(f"{ns}sheets/{ns}sheet") if _visible_name(s.attrib["name"]) == name
+    ]
     if len(matches) != 1:
         raise ForgeError(f"Expected exactly one worksheet named {name!r}.")
-    key = matches[0].attrib[REL + "id"]
+    key = matches[0].attrib[rel + "id"]
     rels = _xml(archive, "xl/_rels/workbook.xml.rels")
     links = [r for r in rels.findall(PACKAGE + "Relationship") if r.get("Id") == key]
     if len(links) != 1 or links[0].get("TargetMode", "Internal") != "Internal":
         raise ForgeError("Expected a single internal worksheet relationship.")
     link = links[0]
-    if not link.get("Type", "").endswith("/worksheet"):
+    if link.get("Type") != rel[1:-1] + "/worksheet":
         raise ForgeError("Expected an ordinary worksheet.")
     target = link.attrib["Target"]
     path = posixpath.normpath(posixpath.join("xl", target)).lstrip("/")
     if not path.startswith("xl/worksheets/") or not path.endswith(".xml"):
         raise ForgeError("Unsupported worksheet part location.")
-    return path
+    return path, ns
 
 
 def read_cells(path: Path, name: str, inputs: set[str]):
@@ -87,7 +104,10 @@ def read_cells(path: Path, name: str, inputs: set[str]):
             parts = archive.namelist()
             if len(parts) > 1024 or len(set(parts)) != len(parts):
                 raise ForgeError("Too many archive parts or duplicate part names.")
-            sheet = _xml(archive, _sheet_path(archive, name))
+            part, ns = _sheet_path(archive, name)
+            sheet = _xml(archive, part)
+            if sheet.tag != ns + "worksheet":
+                raise ForgeError("Worksheet namespace does not match the workbook.")
     except (
         BadZipFile,
         zlib.error,
@@ -100,13 +120,13 @@ def read_cells(path: Path, name: str, inputs: set[str]):
         EOFError,
     ) as exc:
         raise ForgeError("Invalid or unsupported worksheet XML package.") from exc
-    for settings in sheet.findall(MAIN + "sheetPr"):
+    for settings in sheet.findall(ns + "sheetPr"):
         if settings.get("transitionEvaluation", "0").strip() not in ("0", "false"):
             raise ForgeError(
                 "This sheet uses transition formula evaluation, which changes MOD. "
                 "Choose a worksheet with standard Excel evaluation."
             )
-    merges = sheet.findall(f"{MAIN}mergeCells/{MAIN}mergeCell")
+    merges = sheet.findall(f"{ns}mergeCells/{ns}mergeCell")
     if len(merges) > MAX_CELLS:
         raise ForgeError("Too many merged ranges for the worksheet import budget.")
     if merges:
@@ -119,12 +139,12 @@ def read_cells(path: Path, name: str, inputs: set[str]):
     cells = {}
     seen = set()
     ranges = []
-    for cell in sheet.iter(MAIN + "c"):
+    for cell in sheet.iter(ns + "c"):
         key = a1(*address(cell.get("r")))
         if key in seen or len(seen) >= MAX_CELLS:
             raise ForgeError("Duplicate cells or worksheet exceeds the import budget.")
         seen.add(key)
-        f = cell.find(MAIN + "f")
+        f = cell.find(ns + "f")
         if f is not None and f.get("t") in ("array", "dataTable") and "ref" in f.attrib:
             # Array/spill and data table members may have no formula of their own.
             # Shared formulas have explicit followers and can skip independent cells.
@@ -135,7 +155,7 @@ def read_cells(path: Path, name: str, inputs: set[str]):
                 raise ForgeError(f"Input {key} contains a formula. Map an editable cell.")
             continue
         kind = cell.get("t", "n")
-        raw = cell.findtext(MAIN + "v")
+        raw = cell.findtext(ns + "v")
         if f is not None:
             # Never use <v> for a formula, including shared, spilled or array forms.
             cells[key] = "=" + f.text if f.get("t", "normal") == "normal" and f.text else None
