@@ -66,6 +66,171 @@ def sample_values(seed=120, count=64):
 
 
 class WorksheetFrontEnd(unittest.TestCase):
+    def test_display_precision_and_noneditable_merged_inputs(self):
+        with TemporaryDirectory(dir=EXAMPLES.parent) as tmp:
+            path = Path(tmp) / "source.xlsx"
+            spec = Path(tmp) / "calc.sheet.json"
+
+            def read(editable):
+                spec.write_text(
+                    json.dumps(
+                        {
+                            "sheet": "Data",
+                            "name": "calc",
+                            "inputs": {"x": [editable, "Int"]},
+                            "outputs": {"answer": ["C1", "Int"]},
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                return load_sheet(spec, path)
+
+            with xlsxwriter.Workbook(path) as book:
+                page = book.add_worksheet("Data")
+                page.merge_range("A1:B1", 42)
+                page.merge_range("E5:G7", "An unrelated title")
+                page.write_formula("C1", "=A1+1")
+            with self.assertRaisesRegex(ForgeError, "B1.*merged"):
+                read("$b$1")
+            with self.assertRaisesRegex(ForgeError, "G7.*merged"):
+                read("G7")
+            self.assertEqual(run(read("A1"), {"x": 17}).outputs, {"answer": 18})
+
+            with ZipFile(path) as archive:
+                parts = {n: archive.read(n) for n in archive.namelist()}
+            for precision in ("0", "false", "1", "true"):
+                with ZipFile(path, "w") as archive:
+                    for name, part in parts.items():
+                        if name == "xl/workbook.xml":
+                            part = part.replace(
+                                b"<calcPr ", f'<calcPr fullPrecision="{precision}" '.encode()
+                            )
+                        archive.writestr(name, part)
+                if precision in ("0", "false"):
+                    with self.assertRaisesRegex(ForgeError, "precision"):
+                        read("A1")
+                else:
+                    self.assertEqual(run(read("A1"), {"x": 1248}).outputs, {"answer": 1249})
+
+    def test_what_if_table_members_include_indirect_and_missing_cells(self):
+        with TemporaryDirectory(dir=EXAMPLES.parent) as tmp:
+            path = Path(tmp) / "table.xlsx"
+            spec = Path(tmp) / "table.sheet.json"
+            with xlsxwriter.Workbook(path) as book:
+                page = book.add_worksheet("Data")
+                page.write_array_formula("C2:D4", "=1")
+                page.write_number("C3", 8)
+                page.write_formula("H1", "=C3+1")
+            with ZipFile(path) as archive:
+                parts = {n: archive.read(n) for n in archive.namelist()}
+            with ZipFile(path, "w") as archive:
+                for n, part in parts.items():
+                    if n == "xl/worksheets/sheet1.xml":
+                        part = part.replace(
+                            b'<f t="array" ref="C2:D4">1</f>',
+                            b'<f t="dataTable" ref="C2:D1048576"/>',
+                        )
+                    archive.writestr(n, part)
+            for inp, out in (("E1", "$c$3"), ("E1", "H1"), ("D1048576", "H1")):
+                spec.write_text(
+                    json.dumps(
+                        {
+                            "sheet": "Data",
+                            "name": "tab",
+                            "inputs": {"x": [inp, "Int"]},
+                            "outputs": {"answer": [out, "Int"]},
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                with self.assertRaisesRegex(ForgeError, "formula range"):
+                    load_sheet(spec, path)
+
+    def test_array_members_are_never_imported_as_cached_constants(self):
+        with TemporaryDirectory(dir=EXAMPLES.parent) as tmp:
+            path, spec = Path(tmp) / "source.xlsx", Path(tmp) / "data.sheet.json"
+
+            def read(output, editable="A1"):
+                spec.write_text(
+                    json.dumps(
+                        {
+                            "sheet": "Data",
+                            "name": "calc",
+                            "inputs": {"x": [editable, "Int"]},
+                            "outputs": {"answer": [output, "Int"]},
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                return load_sheet(spec, path)
+
+            for dynamic in (False, True):
+                with xlsxwriter.Workbook(path) as book:
+                    page = book.add_worksheet("Data")
+                    page.write_number("A1", 4)
+                    if dynamic:
+                        page.write_dynamic_array_formula("C1:C3", "=$A$1*SEQUENCE(3)")
+                    else:
+                        page.write_array_formula("C1:C3", "=$A$1*{1;2;3}")
+                    page.write_number("C2", 8)
+                    page.write_number("C3", 12)
+                    page.write_formula("D1", "=C2+1", None, 9)
+                    page.write_formula("E1", "=A1*2", None, 8)
+                for key in ("C1", "C2", "C3", "D1"):
+                    with (
+                        self.subTest(dynamic=dynamic, key=key),
+                        self.assertRaisesRegex(ForgeError, "Data!C"),
+                    ):
+                        read(key)
+                with self.assertRaisesRegex(ForgeError, "C2"):
+                    read("D1", "C2")
+                self.assertEqual(run(read("E1"), {"x": 11}).outputs, {"answer": 22})
+
+    def test_import_numeric_spellings_without_rounding(self):
+        with TemporaryDirectory(dir=EXAMPLES.parent) as tmp:
+            path = Path(tmp) / "source.xlsx"
+            spec = Path(tmp) / "calc.sheet.json"
+            spec.write_text(
+                json.dumps(
+                    {
+                        "sheet": "Data",
+                        "name": "calc",
+                        "inputs": {"x": ["A1", "Int"]},
+                        "outputs": {"answer": ["C1", "Int"]},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with xlsxwriter.Workbook(path) as book:
+                page = book.add_worksheet("Data")
+                page.write_number("B1", 42)
+                page.write_formula("C1", "=B1+A1")
+            with ZipFile(path) as archive:
+                parts = {n: archive.read(n) for n in archive.namelist()}
+
+            def replace(value):
+                with ZipFile(path, "w") as archive:
+                    for n, part in parts.items():
+                        if n == "xl/worksheets/sheet1.xml":
+                            part = part.replace(b"<v>42</v>", f"<v>{value}</v>".encode())
+                        archive.writestr(n, part)
+                return load_sheet(spec, path)
+
+            for value in ("42", "42.0", "4.2E1", "42E0", "0000000042", "-42.0", "420e-1"):
+                expected = -33 if value.startswith("-") else 51
+                self.assertEqual(run(replace(value), {"x": 9}).outputs, {"answer": expected})
+            for value in (
+                "42.5",
+                "1E-2",
+                "42.00000000000000001",
+                "1e7",
+                "1e999999999",
+                "NaN",
+                "4_2",
+            ):
+                with self.subTest(value=value), self.assertRaises(ForgeError):
+                    replace(value)
+
     def test_both_frontends_same_values_and_types(self):
         for path in SAMPLES.glob("*.sheet.json"):
             name = path.name.split(".")[0]

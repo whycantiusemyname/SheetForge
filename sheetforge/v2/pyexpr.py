@@ -201,6 +201,9 @@ class Expressions(ListExpressions):
                 f"A comprehension requires 1–{MAX_ARGUMENTS} elements; use a fixed buffer and loop for larger output.",
             )
         saved = self.locals.copy()
+        # The iterable was evaluated in the outer scope. Within the body the
+        # target is a scalar, even when an outer stack has the same name.
+        outer_list = self.bounded.pop(gen.target.id, None)
         values = []
         try:
             for i in range(count):
@@ -214,6 +217,8 @@ class Expressions(ListExpressions):
                 values.append(value)
         finally:
             self.locals = saved
+            if outer_list is not None:
+                self.bounded[gen.target.id] = outer_list
         return self.op(node, "pack", array(values[0].type, count), *values)
 
     def sliced(self, node):

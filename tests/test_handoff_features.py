@@ -137,6 +137,24 @@ def {name}({params}):
             with self.assertRaises(ForgeError):
                 compile_python(f'def f(a:"Int[4]",n:int):\n return {expression}')
 
+    def test_comprehension_shadows_list_metadata_only_inside_its_body(self):
+        program = """def f():
+    a = []
+    a.append(7)
+    b = [EXPR for a in ITEMS]
+    return b, len(a), a.pop()
+"""
+        text = program.replace("EXPR", "len(a)").replace("ITEMS", '["xx", "zz"]')
+        self.assertEqual(
+            list(Machine(compile_python(text)).run({}).outputs.values()), [[2, 2], 1, 7]
+        )
+        numbers = program.replace("ITEMS", "[2,3]")
+        mod, _ = self.compare(numbers.replace("EXPR", "a+1"), [{}])
+        self.assertEqual(list(Machine(mod).run({}).outputs.values()), [[3, 4], 1, 7])
+        for bad in ("len(a)", "a.pop()"):
+            with self.assertRaises(ForgeError):
+                compile_python(numbers.replace("EXPR", bad))
+
     def test_comprehensions_scope_and_overflow(self):
         m, _ = self.compare(
             'def f(a:"Int[3]"):\n x=9\n b=[x*x for x in a]\n return b,x',

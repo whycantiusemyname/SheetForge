@@ -99,6 +99,10 @@ class _Region:
             self.active.add(name)
             raw = self.cells[name]
             try:
+                if raw is None:
+                    raise ForgeError(
+                        "Unsupported value or formula range. Use ordinary scalar cells."
+                    )
                 value = self.expression(parse(raw), pos) if type(raw) is str else literal(raw)
             except ForgeError as exc:
                 raise ForgeError(f"{pos} {exc}") from exc

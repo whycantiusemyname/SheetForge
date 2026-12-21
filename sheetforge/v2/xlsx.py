@@ -1,18 +1,42 @@
 """Read formulas from one worksheet without opening Excel or trusting cached values."""
 
 import posixpath
+import re
 import zlib
+from decimal import Decimal
 from pathlib import Path
 from xml.etree import ElementTree as ET
 from zipfile import BadZipFile, ZipFile
 
-from ..ir import ForgeError
+from ..ir import MAX_INT, ForgeError
 from .formulas import MAX_CELLS, a1, address
 
 MAIN = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 REL = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 PACKAGE = "{http://schemas.openxmlformats.org/package/2006/relationships}"
 MAX_PART = 4 * 1024 * 1024
+_NUMBER = re.compile(r"-?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[Ee][+-]?[0-9]{1,4})?")
+
+
+def _integer(raw):
+    # Check the exact decimal value before conversion. Float would round near
+    # integers and int() alone would silently truncate fractions.
+    if not raw or len(raw) > 64 or not _NUMBER.fullmatch(raw):
+        return None
+    value = Decimal(raw)
+    if -MAX_INT <= value <= MAX_INT and value == value.to_integral_value():
+        return int(value)
+    return None
+
+
+def _rectangle(ref):
+    """Read bounds without allocating cells for potentially full-column ranges."""
+    first, sep, last = ref.partition(":")
+    y, x = address(first)
+    end_y, end_x = address(last if sep else first)
+    if end_y < y or end_x < x:
+        raise ForgeError("Expected an ordered worksheet range.")
+    return y, x, end_y, end_x
 
 
 def _xml(archive, name):
@@ -27,6 +51,11 @@ def _xml(archive, name):
 
 def _sheet_path(archive, name):
     root = _xml(archive, "xl/workbook.xml")
+    for settings in root.findall(MAIN + "calcPr"):
+        if settings.get("fullPrecision", "1").strip() not in ("1", "true"):
+            raise ForgeError(
+                "This workbook uses precision as displayed. Import requires full precision."
+            )
     matches = [s for s in root.findall(f"{MAIN}sheets/{MAIN}sheet") if s.get("name") == name]
     if len(matches) != 1:
         raise ForgeError(f"Expected exactly one worksheet named {name!r}.")
@@ -71,14 +100,29 @@ def read_cells(path: Path, name: str, inputs: set[str]):
         EOFError,
     ) as exc:
         raise ForgeError("Invalid or unsupported worksheet XML package.") from exc
+    merges = sheet.findall(f"{MAIN}mergeCells/{MAIN}mergeCell")
+    if len(merges) > MAX_CELLS:
+        raise ForgeError("Too many merged ranges for the worksheet import budget.")
+    if merges:
+        bounds = [_rectangle(m.get("ref", "")) for m in merges]
+        for key in inputs:
+            row, col = address(key)
+            for y, x, end_y, end_x in bounds:
+                if y <= row <= end_y and x <= col <= end_x and (row, col) != (y, x):
+                    raise ForgeError(f"Input {key} is merged. Map its top-left cell {a1(y, x)}.")
     cells = {}
     seen = set()
+    ranges = []
     for cell in sheet.iter(MAIN + "c"):
         key = a1(*address(cell.get("r")))
         if key in seen or len(seen) >= MAX_CELLS:
             raise ForgeError("Duplicate cells or worksheet exceeds the import budget.")
         seen.add(key)
         f = cell.find(MAIN + "f")
+        if f is not None and "ref" in f.attrib:
+            # Only the anchor of an array or spilled result may carry a formula.
+            # Keep rectangles compact even when a ref spans a complete column.
+            ranges.append(_rectangle(f.attrib["ref"]))
         if key in inputs:
             if f is not None:
                 raise ForgeError(f"Input {key} contains a formula. Map an editable cell.")
@@ -90,14 +134,19 @@ def read_cells(path: Path, name: str, inputs: set[str]):
             cells[key] = "=" + f.text if f.get("t", "normal") == "normal" and f.text else None
         elif kind == "b" and raw in ("0", "1"):
             cells[key] = raw == "1"
-        elif (
-            kind == "n"
-            and raw
-            and len(raw) <= 9
-            and raw.removeprefix("-").isascii()
-            and raw.removeprefix("-").isdigit()
-        ):
-            cells[key] = int(raw)
+        elif kind == "n":
+            cells[key] = _integer(raw)
         else:
             cells[key] = None
+    if ranges:
+        # Do this after scanning every anchor. XML order is not a dependency
+        # order, and a declared input can be absent from the saved XML.
+        for key in seen | inputs:
+            row, col = address(key)
+            if any(y <= row <= end_y and x <= col <= end_x for y, x, end_y, end_x in ranges):
+                if key in inputs:
+                    raise ForgeError(
+                        f"Input {key} belongs to a formula range. Map an editable cell."
+                    )
+                cells[key] = None
     return cells

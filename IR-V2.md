@@ -124,6 +124,12 @@ The [layout limits](sheetforge/v2/layout.py) include 64 columns per matrix, 240,
 
 Use `--bitmap NAME` for one scalar input and a named matrix of up to 64 by 64. A value of 1 or Boolean true displays black. All other values display white. The numeric values remain on Details. The view uses conditional formatting with a white border and prints on one page.
 
+### Workbook import boundaries
+
+The importer uses exact integer values. Numeric cells storing `42`, `42.0` and `4.2E1` have the same meaning. Fractions and values outside the integer domain are rejected without rounding.
+
+Map the top-left cell of a merged region for editing. Other members cannot hold independent inputs. Array formulas, dynamic spills and what-if data tables can store stale results in cells that contain no formula of their own. Referencing a member of such a region, including through another formula, stops import. Unrelated regions can remain on the sheet. Workbooks that calculate using precision as displayed are rejected because cell formatting changes their arithmetic.
+
 ## QR acceptance test
 
 The default input opens the championship site. To run the example in the interpreter alone, use `python -m sheetforge.v2 examples/v2/qr_v3.py --work 30000000`. Studio gives its reference run 30 million work units. The standalone default of 10 million is sufficient for the [smaller Version 1-L example](examples/v2/qr_v1.py).
