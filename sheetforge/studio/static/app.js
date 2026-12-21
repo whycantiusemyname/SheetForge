@@ -71,6 +71,12 @@ let token = "",
   active = null;
 const source = $("source"),
   samplePicker = $("example");
+const drafts = new Map();
+let edited = false;
+function markEdited() {
+  edited = true;
+  invalidate();
+}
 function badge(text, cls = "") {
   $("status").textContent = text;
   $("status").className = cls;
@@ -188,7 +194,7 @@ function paint() {
 }
 let paintFrame;
 source.addEventListener("input", () => {
-  invalidate();
+  markEdited();
   cancelAnimationFrame(paintFrame);
   paintFrame = requestAnimationFrame(paint);
 });
@@ -216,11 +222,13 @@ source.addEventListener("keydown", (e) => {
       : block.replace(/^/gm, "    ");
     source.setRangeText(edited, first, last, "select");
   }
-  invalidate();
+  markEdited();
   paint();
 });
 function expand() {
   const full = document.querySelector(".editor").classList.toggle("full");
+  for (const node of document.querySelectorAll("header, .actions, aside, footer"))
+    node.inert = full;
   const toggle = $("expand");
   toggle.setAttribute("aria-pressed", String(full));
   toggle.title = full ? "Restore editor (Esc)" : "Expand the editor";
@@ -297,8 +305,10 @@ function form(info, values = {}) {
   if (!info.inputs.length)
     $("inputs").append(el("span", "This function takes no inputs.", "sub"));
   for (const port of info.inputs) {
-    const label = el("label", port.name);
-    label.append(el("small", port.type));
+    const label = el("label");
+    const heading = el("span", undefined, "input-heading");
+    heading.append(el("span", port.name));
+    label.append(heading);
     const input = el(port.shape.length ? "textarea" : "input");
     input.setAttribute("aria-label", port.name);
     input.dataset.name = port.name;
@@ -314,7 +324,7 @@ function form(info, values = {}) {
     input.addEventListener("input", () =>
       input.removeAttribute("aria-invalid"),
     );
-    input.addEventListener("input", invalidate);
+    input.addEventListener("input", markEdited);
     if (port.shape.length) input.rows = port.shape.length === 1 ? 1 : 3;
     if (input.dataset.text === "true" && port.capacity) {
       const meter = el("span", undefined, "chars");
@@ -328,8 +338,9 @@ function form(info, values = {}) {
       };
       input.addEventListener("input", count);
       count();
-      label.append(meter);
+      heading.append(meter);
     }
+    heading.append(el("small", port.type));
     label.append(input);
     $("inputs").append(label);
   }
@@ -573,6 +584,31 @@ function display(result, sample = false) {
     );
   }
 }
+$("download").onclick = async (event) => {
+  event.preventDefault();
+  const link = $("download");
+  const rev = revision;
+  try {
+    // Another tab can evict this file before the local expiry timer fires.
+    const response = await fetch(link.href);
+    if (!response.ok) throw response.status;
+    const blob = await response.blob();
+    if (rev !== revision) return;
+    const save = el("a");
+    save.href = URL.createObjectURL(blob);
+    save.download = link.download;
+    save.click();
+    setTimeout(() => URL.revokeObjectURL(save.href), 60000);
+  } catch (reason) {
+    if (rev !== revision) return;
+    invalidate();
+    error(
+      reason === 404
+        ? "This download expired. Click Compile XLSX to generate it again."
+        : "Download failed. Check the local Studio connection, then compile again.",
+    );
+  }
+};
 function preserved() {
   const data = new Map();
   for (const n of $("inputs").querySelectorAll("[data-name]")) {
@@ -653,7 +689,7 @@ async function run(mode) {
   }
 }
 for (const id of ["steps", "maxRows", "bitmap"])
-  $(id).addEventListener("input", invalidate);
+  $(id).addEventListener("input", markEdited);
 $("sync").onclick = () => {
   invalidate();
   inspect(preserved());
@@ -661,7 +697,19 @@ $("sync").onclick = () => {
 $("preview").onclick = () => run("preview");
 $("export").onclick = () => run("export");
 function choose() {
+  // Keep unfinished input text, even when it cannot be parsed yet.
+  if (active && edited)
+    drafts.set(active.id, {
+      source: source.value,
+      schema,
+      values: preserved(),
+      steps: $("steps").value,
+      maxRows: $("maxRows").value,
+      bitmap: $("bitmap").value,
+    });
   active = examples.find((e) => e.id === samplePicker.value);
+  const draft = drafts.get(active.id);
+  edited = !!draft;
   $("presets")
     .querySelectorAll("button")
     .forEach((btn) =>
@@ -671,21 +719,27 @@ function choose() {
       ),
     );
   invalidate();
-  source.value = active.source;
+  source.value = draft?.source ?? active.source;
   source.scrollTop = source.scrollLeft = 0;
   source.setSelectionRange(0, 0);
   $("filename").textContent = active.id + ".py";
-  $("steps").value = active.steps || "";
-  $("maxRows").value = "";
+  $("steps").value = draft?.steps ?? (active.steps || "");
+  $("maxRows").value = draft?.maxRows ?? "";
   $("bitmap").value = active.bitmap || "";
   paint();
-  if (active.sample) {
+  if (draft) {
+    form(draft.schema, draft.values);
+    $("bitmap").value = draft.bitmap;
+    badge("Draft");
+  } else if (active.sample) {
     form(active.sample.interface, active.values);
     display(active.sample, true);
   } else inspect(active.values);
 }
 $("confirmReset").onclick = () => {
   $("restore").close();
+  drafts.delete(active.id);
+  edited = false;
   choose();
 };
 samplePicker.onchange = choose;

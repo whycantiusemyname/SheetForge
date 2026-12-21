@@ -1233,7 +1233,16 @@ h2 .icon {
 }
 #inputs label {
   font-weight: 700;
-  position: relative;
+}
+.input-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.input-heading > :first-child {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 label small,
 .chars {
@@ -1243,9 +1252,7 @@ label small,
 }
 .chars {
   font: 11px var(--mono);
-  position: absolute;
-  top: 1px;
-  right: 72px;
+  white-space: nowrap;
 }
 .chars.over {
   color: #b33e17;
