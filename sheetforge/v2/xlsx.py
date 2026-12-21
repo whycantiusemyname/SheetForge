@@ -138,13 +138,22 @@ def read_cells(path: Path, name: str, inputs: set[str]):
                     raise ForgeError(f"Input {key} is merged. Map its top-left cell {a1(y, x)}.")
     cells = {}
     seen = set()
+    populated = 0
     ranges = []
     for cell in sheet.iter(ns + "c"):
         key = a1(*address(cell.get("r")))
-        if key in seen or len(seen) >= MAX_CELLS:
-            raise ForgeError("Duplicate cells or worksheet exceeds the import budget.")
+        if key in seen:
+            raise ForgeError(f"Duplicate worksheet cell {key}.")
         seen.add(key)
         f = cell.find(ns + "f")
+        raw = cell.findtext(ns + "v")
+        # Excel writes records for styled blanks. Check their addresses but
+        # count only actual content, including any stored values at input cells.
+        if f is None and raw is None and cell.find(ns + "is") is None:
+            continue
+        populated += 1
+        if populated > MAX_CELLS:
+            raise ForgeError(f"Worksheet exceeds {MAX_CELLS} populated cells.")
         if f is not None and f.get("t") in ("array", "dataTable") and "ref" in f.attrib:
             # Array/spill and data table members may have no formula of their own.
             # Shared formulas have explicit followers and can skip independent cells.
@@ -155,7 +164,6 @@ def read_cells(path: Path, name: str, inputs: set[str]):
                 raise ForgeError(f"Input {key} contains a formula. Map an editable cell.")
             continue
         kind = cell.get("t", "n")
-        raw = cell.findtext(ns + "v")
         if f is not None:
             # Never use <v> for a formula, including shared, spilled or array forms.
             cells[key] = "=" + f.text if f.get("t", "normal") == "normal" and f.text else None
@@ -168,7 +176,7 @@ def read_cells(path: Path, name: str, inputs: set[str]):
     if ranges:
         # Do this after scanning every anchor. XML order is not a dependency
         # order, and a declared input can be absent from the saved XML.
-        for key in seen | inputs:
+        for key in cells.keys() | inputs:
             row, col = address(key)
             if any(y <= row <= end_y and x <= col <= end_x for y, x, end_y, end_x in ranges):
                 if key in inputs:

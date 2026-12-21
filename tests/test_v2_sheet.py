@@ -66,6 +66,53 @@ def sample_values(seed=120, count=64):
 
 
 class WorksheetFrontEnd(unittest.TestCase):
+    def test_format_only_records_do_not_consume_the_populated_cell_budget(self):
+        with TemporaryDirectory(dir=EXAMPLES.parent) as tmp:
+            path = Path(tmp) / "styled.xlsx"
+            spec = Path(tmp) / "styled.sheet.json"
+
+            def read(editable="A1", output="B1"):
+                mapping = {
+                    "name": "calc",
+                    "sheet": "Data",
+                    "inputs": {"x": [editable, "Int"]},
+                    "outputs": {"answer": [output, "Int"]},
+                }
+                spec.write_text(json.dumps(mapping), encoding="utf-8")
+                return run(load_sheet(spec, path), {"x": 9}).outputs["answer"]
+
+            with xlsxwriter.Workbook(path) as book:
+                page = book.add_worksheet("Data")
+                page.write_number("A1", 4)
+                page.write_formula("B1", "=A1+1")
+                page.write_formula("C1", "=D2+1")
+                fill = book.add_format({"bg_color": "#EEFFEE"})
+                for row in range(1, 67):
+                    for col in range(3, 66):
+                        page.write_blank(row, col, None, fill)
+                for row in range(4096 - 3):
+                    page.write_number(row, 70, 0)
+            self.assertEqual(read(), 10)
+            self.assertEqual(read("D2", "C1"), 10)
+            with self.assertRaisesRegex(ForgeError, "Data!D2"):
+                read(output="C1")
+
+            with ZipFile(path) as archive:
+                parts = {n: archive.read(n) for n in archive.namelist()}
+            for extra, reason in (
+                (b'<c r="D2" s="1"/>', "Duplicate"),
+                (b'<c r="F1"><v>0</v></c>', "4096"),
+                (b'<c r="F1"><f>1</f></c>', "4096"),
+                (b'<c r="F1" t="inlineStr"><is><t>abc</t></is></c>', "4096"),
+            ):
+                with ZipFile(path, "w") as archive:
+                    for name, part in parts.items():
+                        if name == "xl/worksheets/sheet1.xml":
+                            part = part.replace(b"</row>", extra + b"</row>", 1)
+                        archive.writestr(name, part)
+                with self.assertRaisesRegex(ForgeError, reason):
+                    read()
+
     def test_visible_names_decode_once_in_standard_and_strict_workbooks(self):
         with TemporaryDirectory(dir=EXAMPLES.parent) as tmp:
             path = Path(tmp) / "source.xlsx"

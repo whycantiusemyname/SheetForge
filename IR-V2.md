@@ -128,6 +128,8 @@ Use `--bitmap NAME` for one scalar input and a named matrix of up to 64 by 64. A
 
 Use the visible Excel tab name in the map. Both standard and Strict Open XML workbooks are supported for the same formula subset. SheetForge decodes escaped tab names once and rejects ambiguous matches.
 
+The 4,096-cell limit counts formulas, stored values and inline strings. Formatting alone does not count. A formatted blank can be mapped as an input, but a formula cannot read an unmapped blank as zero. The 4 MiB limit per XML part still applies.
+
 PivotTable results are static snapshots. The importer reads saved values and cannot refresh a PivotTable when its source inputs change. Avoid using PivotTable results as dependencies for live outputs.
 
 The importer uses exact integer values. Numeric cells storing `42`, `42.0` and `4.2E1` have the same meaning. Fractions and values outside the integer domain are rejected without rounding.
