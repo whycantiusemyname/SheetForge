@@ -132,4 +132,4 @@ Studio bundles the Latin variable fonts [Manrope](sheetforge/studio/static/manro
 
 ## AI disclosure
 
-The entrant proposed compiling Python through a common intermediate representation into native Excel formulas, requested a second input from worksheet formulas, and selected QR encoding as a minimum expressiveness test. OpenAI Codex helped design the IR, implemented the compiler, fixtures, tests and documentation, ran local checks and fixed discrepancies. The local Studio, typed text/vector/list extensions, high-rank layout and subsequent acceptance checks were developed with an OpenAI GPT-6 Astra assistant at Ultra reasoning effort, using local Windows development and test sessions. No AI model runs in the compiler or workbook. Codex also helped expand the QR example to Version 3-L, test edge cases and revise Studio. The entrant is responsible for reviewing and explaining the submitted code.
+I proposed compiling Python into Excel formulas and chose the QR demo. I used OpenAI Codex to design and build the compiler and Studio, write and run tests, fix bugs, and draft documentation.
