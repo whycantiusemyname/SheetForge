@@ -100,6 +100,12 @@ def read_cells(path: Path, name: str, inputs: set[str]):
         EOFError,
     ) as exc:
         raise ForgeError("Invalid or unsupported worksheet XML package.") from exc
+    for settings in sheet.findall(MAIN + "sheetPr"):
+        if settings.get("transitionEvaluation", "0").strip() not in ("0", "false"):
+            raise ForgeError(
+                "This sheet uses transition formula evaluation, which changes MOD. "
+                "Choose a worksheet with standard Excel evaluation."
+            )
     merges = sheet.findall(f"{MAIN}mergeCells/{MAIN}mergeCell")
     if len(merges) > MAX_CELLS:
         raise ForgeError("Too many merged ranges for the worksheet import budget.")
@@ -119,8 +125,9 @@ def read_cells(path: Path, name: str, inputs: set[str]):
             raise ForgeError("Duplicate cells or worksheet exceeds the import budget.")
         seen.add(key)
         f = cell.find(MAIN + "f")
-        if f is not None and "ref" in f.attrib:
-            # Only the anchor of an array or spilled result may carry a formula.
+        if f is not None and f.get("t") in ("array", "dataTable") and "ref" in f.attrib:
+            # Array/spill and data table members may have no formula of their own.
+            # Shared formulas have explicit followers and can skip independent cells.
             # Keep rectangles compact even when a ref spans a complete column.
             ranges.append(_rectangle(f.attrib["ref"]))
         if key in inputs:

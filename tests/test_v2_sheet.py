@@ -66,6 +66,42 @@ def sample_values(seed=120, count=64):
 
 
 class WorksheetFrontEnd(unittest.TestCase):
+    def test_transition_evaluation_is_checked_only_on_the_selected_sheet(self):
+        with TemporaryDirectory(dir=EXAMPLES.parent) as tmp:
+            path = Path(tmp) / "source.xlsx"
+            spec = Path(tmp) / "calc.sheet.json"
+            with xlsxwriter.Workbook(path) as book:
+                for name in ("Data", "Other"):
+                    page = book.add_worksheet(name)
+                    page.write_formula("C1", "=MOD(-A1,3)")
+                    page.write_formula("D1", "=MOD(A1,-3)")
+
+            def read(name):
+                mapping = {
+                    "name": "calc",
+                    "sheet": name,
+                    "inputs": {"x": ["A1", "Int"]},
+                    "outputs": {"a": ["C1", "Int"], "b": ["D1", "Int"]},
+                }
+                spec.write_text(json.dumps(mapping), encoding="utf-8")
+                return run(load_sheet(spec, path), {"x": 7}).outputs
+
+            with ZipFile(path) as archive:
+                parts = {n: archive.read(n) for n in archive.namelist()}
+            for mode in ("0", "false", "1", "true"):
+                with ZipFile(path, "w") as archive:
+                    for name, part in parts.items():
+                        if name == "xl/worksheets/sheet1.xml":
+                            prop = f'<sheetPr transitionEvaluation="{mode}"/>'.encode()
+                            part = part.replace(b"<dimension ", prop + b"<dimension ", 1)
+                        archive.writestr(name, part)
+                self.assertEqual(read("Other"), {"a": 2, "b": -2})
+                if mode in ("1", "true"):
+                    with self.assertRaisesRegex(ForgeError, "transition"):
+                        read("Data")
+                else:
+                    self.assertEqual(read("Data"), {"a": 2, "b": -2})
+
     def test_display_precision_and_noneditable_merged_inputs(self):
         with TemporaryDirectory(dir=EXAMPLES.parent) as tmp:
             path = Path(tmp) / "source.xlsx"
@@ -145,6 +181,43 @@ class WorksheetFrontEnd(unittest.TestCase):
                 )
                 with self.assertRaisesRegex(ForgeError, "formula range"):
                     load_sheet(spec, path)
+
+    def test_shared_formula_rectangle_allows_independent_cells_between_members(self):
+        with TemporaryDirectory(dir=EXAMPLES.parent) as tmp:
+            path = Path(tmp) / "source.xlsx"
+            spec = Path(tmp) / "calc.sheet.json"
+            with xlsxwriter.Workbook(path) as book:
+                page = book.add_worksheet("Data")
+                page.write_formula("D1", "=A1+1")
+                page.write_number("D2", 55)
+                page.write_formula("D3", "=A3+1")
+                page.write_formula("E1", "=D2+A1")
+            with ZipFile(path) as archive:
+                parts = {n: archive.read(n) for n in archive.namelist()}
+            with ZipFile(path, "w") as archive:
+                for name, part in parts.items():
+                    if name == "xl/worksheets/sheet1.xml":
+                        part = part.replace(
+                            b"<f>A1+1</f>", b'<f t="shared" ref="D1:D3" si="0">A1+1</f>'
+                        ).replace(b"<f>A3+1</f>", b'<f t="shared" si="0"/>')
+                    archive.writestr(name, part)
+
+            def read(cell, editable="A1"):
+                mapping = {
+                    "name": "calc",
+                    "sheet": "Data",
+                    "inputs": {"x": [editable, "Int"]},
+                    "outputs": {"answer": [cell, "Int"]},
+                }
+                spec.write_text(json.dumps(mapping), encoding="utf-8")
+                return run(load_sheet(spec, path), {"x": 9}).outputs["answer"]
+
+            self.assertEqual(read("D2"), 55)
+            self.assertEqual(read("E1"), 64)
+            self.assertEqual(read("D2", "D2"), 9)
+            for cell in ("D1", "D3"):
+                with self.assertRaisesRegex(ForgeError, cell):
+                    read(cell)
 
     def test_array_members_are_never_imported_as_cached_constants(self):
         with TemporaryDirectory(dir=EXAMPLES.parent) as tmp:
