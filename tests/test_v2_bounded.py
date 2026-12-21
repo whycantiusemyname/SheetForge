@@ -5,6 +5,7 @@ import math
 import random
 from contextlib import redirect_stderr, redirect_stdout
 from textwrap import dedent
+from unittest.mock import patch
 
 from examples.v2.routes import routes
 from sheetforge.ir import ForgeError
@@ -34,6 +35,26 @@ def distances(edges, start):
 
 
 class BoundedTests(FormulaCase):
+    def test_planning_counts_text_capacity_and_call_results(self):
+        loop = compile_python(
+            'def f(s:"Text<127>",n:int):\n t:"Text<128>"=""\n while n>0:\n'
+            + '  t=s+"!"\n' * 6
+            + "  n-=1\n return t,len(t)"
+        )
+        data = {"s": "x", "n": 9}
+        result = Machine(loop).run(data, steps=24)
+        self.assertEqual(result.status, "RETURNED")
+        self.assertGreaterEqual(plan(loop, steps=24).work, result.work)
+        with patch("sheetforge.v2.bounded.DEFAULT_WORK", result.work - 1):
+            with self.assertRaisesRegex(BudgetExceeded, "planning work"):
+                plan(loop, steps=24)
+        helper = compile_python(
+            'def f(s:"Text<127>"):\n return suffix(s)\ndef suffix(t:"Text<127>"):\n return t+"!"'
+        )
+        result = Machine(helper).run({"s": "x"})
+        self.assertEqual(result.status, "RETURNED")
+        self.assertGreaterEqual(plan(helper).work, result.work)
+
     def test_cases_agree_with_portable_xml_after_edits(self):
         for name, module, limit, edits in native_cases():
             with self.subTest(name=name):

@@ -16,6 +16,7 @@ from .layout import (
 )
 from .lowering import Lowering, read
 from .model import Branch, Module, Return
+from .runtime import instruction_work
 from .verify import verify
 
 
@@ -77,6 +78,7 @@ class _Planner(Lowering):
             for inst in block.body:
                 self.origin = inst.origin or location
                 args = tuple(read(a, env) for a in inst.args)
+                self.charge(instruction_work(inst))
                 if inst.op == "call":
                     results = self.invoke(inst.callee, args)
                 else:

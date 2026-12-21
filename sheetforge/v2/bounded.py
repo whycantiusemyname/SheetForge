@@ -8,7 +8,7 @@ The formulas for the other paths must neither publish values nor raise faults.
 from .layout import atom
 from .lowering import error_if, read, zeros
 from .model import Branch, Return
-from .runtime import DEFAULT_WORK, value_width
+from .runtime import DEFAULT_WORK, instruction_work
 
 
 def _bound(ports, values):
@@ -47,9 +47,9 @@ def _advance(p, pending, stack, gate, frames, returned):
             inst = block.body[index]
             p.origin = inst.origin or location
             args = tuple(read(a, env) for a in inst.args)
+            p.charge(instruction_work(inst))
             if inst.op == "call":
                 fn = p.functions[inst.callee]
-                p.charge(len(args) + sum(value_width(q.type) for q in fn.outputs))
                 # The next visit belongs to the callee. Keep the partial caller
                 # frame so its suffix can resume in the callee's returning visit.
                 if gate is not True:

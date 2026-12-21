@@ -112,6 +112,8 @@ python -m sheetforge.v2 examples/v2/routes.py --steps 1100 -o routes.xlsx
 
 One step enters one IR block. Entering a helper counts. Returning to the rest of its caller's current block costs no extra visit. A return on visit N succeeds. If a further block is needed, the workbook shows `STEP_LIMIT` and clears every output. An earlier fault on the selected path takes priority. Editing the inputs can bring the program back within budget.
 
+The work budget is separate from the step limit. The interpreter and the Excel planner count argument slots and declared result widths, including text capacity and helper returns. The planner also pays for alternative paths and spreadsheet operations. An over-budget plan fails before export. Raising the interpreter's `--work` limit does not raise the workbook planning limit.
+
 The [bounded planner](sheetforge/v2/bounded.py) builds an acyclic layer of formulas per visit. It tracks which paths are reachable and merges values only at the same block with the same stack of return addresses. Suspended callers keep their local variables. Inactive paths cannot publish their errors. The plan counts visits expanded across all paths. An individual run follows one path. In [Routes](outputs/winter26-precision/SheetForge-Routes.xlsx), 1,100 allowed visits expand to 1,412 possible block entries, 7,316 helper rows and 8,513 formulas. The default graph uses 1,061 visits.
 
 ## Excel target limits

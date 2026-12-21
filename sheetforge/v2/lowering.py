@@ -368,7 +368,6 @@ class Lowering:
     def operation(self, inst, args):
         op = inst.op
         t = inst.results[0].type
-        self.charge(t.size + len(args))
         if (t.kind == "Text" and (t.shape or t.width > 128)) or op in (
             "encode_ascii",
             "decode_ascii",

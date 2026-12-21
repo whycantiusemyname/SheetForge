@@ -69,6 +69,11 @@ def value_width(dtype):
     return dtype.size * (1 + dtype.width if dtype.kind == "Text" else 1)
 
 
+def instruction_work(inst):
+    """Charge the same declared widths in the interpreter and both Excel planners."""
+    return len(inst.args) + sum(value_width(p.type) for p in inst.results)
+
+
 class Machine:
     """Check a module once. Each run owns its budget, stack and values."""
 
@@ -193,7 +198,7 @@ class _Execution:
                     position = ordinal
                     origin = inst.origin or block.origin
                     args = tuple(_read(ref, env) for ref in inst.args)
-                    self.charge(len(args) + sum(value_width(p.type) for p in inst.results))
+                    self.charge(instruction_work(inst))
                     if inst.op == "call":
                         target = self.machine.functions[inst.callee]
                         outputs = self.invoke(target, args, depth + 1)
