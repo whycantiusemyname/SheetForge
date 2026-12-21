@@ -19,10 +19,14 @@ from .xlsx import MAIN
 
 
 def bind_initial(grid, values):
-    """Validate editable initial values for both Studio preview and export."""
-    if type(values) is not dict or values.keys() != {r.port.name for r in grid.inputs}:
+    return bind_ports(tuple(r.port for r in grid.inputs), values)
+
+
+def bind_ports(ports, values):
+    """Validate editable values against the signature without planning Excel cells."""
+    if type(values) is not dict or values.keys() != {p.name for p in ports}:
         raise ForgeError("Supply the declared input names exactly once.")
-    bound = {r.port.name: bind(r.port.type, values[r.port.name], r.port.name) for r in grid.inputs}
+    bound = {p.name: bind(p.type, values[p.name], p.name) for p in ports}
     for name, value in bound.items():
         if isinstance(value, str) and any(not 32 <= ord(c) <= 126 for c in value):
             raise ForgeError(f"Initial Excel text {name} must be printable ASCII.")

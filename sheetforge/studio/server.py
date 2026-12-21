@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 
 from ..inputs import parse_inputs
 from ..ir import ForgeError
-from ..v2.book import bind_initial, export
+from ..v2.book import bind_ports, export
 from ..v2.diagnostics import cost, diagnostic
 from ..v2.layout import MAX_WORK
 from ..v2.plan import plan
@@ -75,6 +75,9 @@ def compile_request(data, destination=None):
     if bitmap is not None and (type(bitmap) is not str or len(bitmap) > 128):
         raise ForgeError("Choose the name of a two-dimensional result for bitmap output.")
     started = perf_counter()
+    # A bad input should never tie up the compilation slot planning a large sheet.
+    entry = next(f for f in module.functions if f.name == module.entry)
+    bind_ports(entry.inputs, values)
     # Export returns its own single plan: do not plan the same download twice.
     if destination is not None:
         grid = export(
@@ -82,7 +85,6 @@ def compile_request(data, destination=None):
         )
     else:
         grid = plan(module, bitmap=bitmap, steps=steps, max_rows=data.get("max_rows"))
-        bind_initial(grid, values)
     # Studio has already planned the workbook. Give the reference run the same
     # bounded work budget as the planner, including for large static arrays.
     result = Machine(module).run(
@@ -175,6 +177,8 @@ class Handler(BaseHTTPRequestHandler):
         )
 
     def do_GET(self):
+        if self.server.closed:
+            return self.send(503, {"error": "This Studio session ended."}, Connection="close")
         if not self.local():
             return self.send(403, {"error": "Use this studio's local address."})
         path = urlsplit(self.path).path
@@ -240,6 +244,8 @@ class Handler(BaseHTTPRequestHandler):
         if len(raw) != size:
             self.close_connection = True
             return self.send(400, {"error": "The request body was incomplete."})
+        if self.server.closed:
+            return self.send(503, {"error": "This Studio session ended."}, Connection="close")
         if (
             not self.local()
             or self.headers.get("Origin") != self.server.origin

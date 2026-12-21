@@ -283,6 +283,23 @@ async function post(path, data) {
   }).catch(() => {
     throw "Cannot reach the local Studio. Check that the service is running, then retry.";
   });
+  if (response.status === 403 || response.status === 503) {
+    // A restart on the same local port rotates the session token. Keep edits
+    // in this tab and let the user retry instead of replaying a compilation.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const reply = await fetch("/api/config", { redirect: "error" }).catch(
+        () => null,
+      );
+      // A pooled connection to the old server closes with a final 503.
+      if (reply?.status === 503) continue;
+      if (!reply?.ok) break;
+      const config = await reply.json().catch(() => null);
+      if (typeof config?.token !== "string" || !config.token || config.token === token)
+        break;
+      token = config.token;
+      throw "Studio restarted. Your draft is intact. Retry the operation.";
+    }
+  }
   const result = await response.json();
   if (!response.ok) throw result.error;
   return result;

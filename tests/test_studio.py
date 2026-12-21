@@ -183,6 +183,19 @@ class StudioTests(unittest.TestCase):
                     self.assertIn("printable ASCII", result["error"]["message"])
                     self.assertNotIn("download", result)
 
+    def test_invalid_values_fail_before_planning_or_export(self):
+        data = {"source": 'def f(s:"Text<53>"): return s', "values": {"s": "é"}}
+        with (
+            patch("sheetforge.studio.server.plan") as plan,
+            patch("sheetforge.studio.server.export") as export,
+        ):
+            for mode in ("preview", "export"):
+                status, _, body = self.request("/api/" + mode, data)
+                self.assertEqual(status, 400, body)
+                self.assertIn("printable ASCII", json.loads(body)["error"]["message"])
+            plan.assert_not_called()
+            export.assert_not_called()
+
     def test_assertion_failure_remains_exportable(self):
         source = "def f(n:int):\n assert n>0\n return n"
         status, _, body = self.request("/api/export", {"source": source, "values": {"n": 0}})
@@ -201,6 +214,30 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(self.request("/api/config", **{"Sec-Fetch-Site": "cross-site"})[0], 403)
         self.assertEqual(self.request("/download/../server.py")[0], 404)
         self.assertEqual(self.request("/../server.py")[0], 404)
+
+    def test_idle_connection_cannot_compile_after_server_close(self):
+        with Studio(("127.0.0.1", 0)) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            client = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+            self.addCleanup(client.close)
+            try:
+                client.request("GET", "/")
+                client.getresponse().read()
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(5)
+            headers = {
+                "Origin": server.origin,
+                "Content-Type": "application/json",
+                "X-SheetForge-Token": server.token,
+            }
+            client.request("POST", "/api/inspect", json.dumps({"source": TOTAL}), headers)
+            reply = client.getresponse()
+            reply.read()
+            self.assertEqual(reply.status, 503)
+            self.assertTrue(reply.will_close)
 
     def test_close_during_export_does_not_publish_a_dead_link(self):
         started, resume = threading.Event(), threading.Event()
