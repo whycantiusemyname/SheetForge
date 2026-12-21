@@ -104,7 +104,8 @@ class _Function(Expressions):
         self.g.move(slots, sources, here(node))
 
     def write(self, node, access, value):
-        name, owner, indices = access
+        name, owner, _ = access
+        indices = self.coordinates(node, access)
         identity = self.aliases.get(name)
         if identity is None:
             fail(node, "Array is not initialized on every path.")
@@ -139,8 +140,7 @@ class _Function(Expressions):
             target = node.target
             if isinstance(target, ast.Subscript):
                 access = self.index(target)
-                _, owner, ix = access
-                old = self.op(target, "get", owner.type.element, owner, *ix)
+                old = self.read_element(target, access)
                 value = self.binary(node, node.op, old, self.expr(node.value))
                 self.write(node, access, value)
             else:

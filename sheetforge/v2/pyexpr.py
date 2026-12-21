@@ -75,10 +75,9 @@ class Expressions(ListExpressions):
         if node.id in self.bounded:
             if len(indices) != 1 or isinstance(indices[0], ast.Slice):
                 fail(node, "Access a bounded list by one live index.")
-            index = self.op(
-                indices[0], "normalize", INT, self.expr(indices[0]), self.bounded[node.id]
-            )
-            return node.id, owner, (index,)
+            # Evaluate the index expression once. Its physical position depends
+            # on the live length at each read or write, even within one +=.
+            return node.id, owner, (self.expr(indices[0]),)
         if len(indices) != len(owner.type.shape):
             fail(node, "Index all array dimensions. Partial row aliases are unsupported.")
         offsets = []
@@ -86,6 +85,16 @@ class Expressions(ListExpressions):
             value = self.expr(ix)
             offsets.append(self.op(ix, "normalize", INT, value, literal(n)))
         return node.id, owner, tuple(offsets)
+
+    def coordinates(self, node, access):
+        name, _, indices = access
+        if name in self.bounded:
+            return (self.op(node, "normalize", INT, indices[0], self.bounded[name]),)
+        return indices
+
+    def read_element(self, node, access):
+        owner = access[1]
+        return self.op(node, "get", owner.type.element, owner, *self.coordinates(node, access))
 
     def scalar_list(self, node):
         """Flatten rectangular literal rows only. Never duplicate a mutable row."""
@@ -122,13 +131,15 @@ class Expressions(ListExpressions):
                 fail(inner, "Use independent equal rows with a fixed range and unused iterator.")
             shape.append(fixed(args[0]))
             inner = inner.elt
+        repeats = 1
         if (
             isinstance(inner, ast.BinOp)
             and isinstance(inner.op, ast.Mult)
             and isinstance(inner.left, ast.List)
             and len(inner.left.elts) == 1
         ):
-            shape.append(fixed(inner.right))
+            repeats = fixed(inner.right)
+            shape.append(repeats)
             inner = inner.left.elts[0]
         if isinstance(inner, (ast.List, ast.ListComp)):
             fail(
@@ -138,6 +149,17 @@ class Expressions(ListExpressions):
         dtype = array(first.type, *shape)
         if first.type.shape or not valid_type(dtype):
             fail(node, "Use a scalar initializer and valid positive array dimensions.")
+        # A repeated scalar is evaluated once, a comprehension once per iteration.
+        # pop() is the only supported expression that mutates a local list.
+        if dtype.size > repeats and any(
+            isinstance(n, ast.Attribute) and n.attr == "pop" for n in ast.walk(inner)
+        ):
+            if dtype.size > MAX_ARGUMENTS:
+                fail(node, f"Use at most {MAX_ARGUMENTS} elements in a fill with pop().")
+            values = [first] * repeats
+            for _ in range(1, dtype.size // repeats):
+                values.extend([self.expr(inner)] * repeats)
+            return self.op(node, "pack", dtype, *values)
         return self.op(node, "fill", dtype, first)
 
     def comprehension(self, node):
@@ -320,7 +342,10 @@ class Expressions(ListExpressions):
         if name == "len" and len(node.args) == 1:
             argument = node.args[0]
             if isinstance(argument, ast.Name) and argument.id in self.bounded:
-                return self.bounded[argument.id]
+                # A later pop in this same expression can change the length slot.
+                snapshot = self.g.slot(INT, "length")
+                self.g.move((snapshot,), (self.bounded[argument.id],), here(node))
+                return snapshot
             a = self.expr(argument)
             if a.type.shape:
                 return self.op(node, "extent", INT, a, literal(0))
@@ -405,8 +430,7 @@ class Expressions(ListExpressions):
         if isinstance(node, ast.Subscript):
             if isinstance(node.slice, ast.Slice):
                 return self.sliced(node)
-            _, owner, ix = self.index(node)
-            return self.op(node, "get", owner.type.element, owner, *ix)
+            return self.read_element(node, self.index(node))
         if isinstance(node, ast.Call):
             return self.call(node)
         if isinstance(node, ast.BinOp):

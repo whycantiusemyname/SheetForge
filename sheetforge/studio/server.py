@@ -12,8 +12,9 @@ from tempfile import TemporaryDirectory
 from time import monotonic, perf_counter
 from urllib.parse import urlsplit
 
+from ..inputs import parse_inputs
 from ..ir import ForgeError
-from ..v2.book import export
+from ..v2.book import bind_initial, export
 from ..v2.diagnostics import cost, diagnostic
 from ..v2.plan import plan
 from ..v2.python import compile_python
@@ -22,6 +23,7 @@ from ..v2.runtime import Machine
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = Path(__file__).parent / "static"
 MAX_BODY = 1_048_576
+MAX_DOWNLOADS = 8
 EXAMPLES = {
     "weighted": ("Weighted score", {}),
     "routes": ("Shortest routes", {"steps": 1100}),
@@ -59,11 +61,11 @@ def compile_request(data, destination=None):
         raise ForgeError("Choose the name of a two-dimensional result for bitmap output.")
     started = perf_counter()
     # Export returns its own single plan: do not plan the same download twice.
-    grid = (
-        export(module, values, destination, bitmap=bitmap, steps=steps)
-        if destination
-        else plan(module, bitmap=bitmap, steps=steps)
-    )
+    if destination is not None:
+        grid = export(module, values, destination, bitmap=bitmap, steps=steps)
+    else:
+        grid = plan(module, bitmap=bitmap, steps=steps)
+        bind_initial(grid, values)
     result = Machine(module).run(values, **({"steps": steps} if steps is not None else {}))
     return {
         "interface": interface(module),
@@ -93,14 +95,15 @@ class Studio(ThreadingHTTPServer):
     def origin(self):
         return f"http://127.0.0.1:{self.server_port}"
 
-    def prune(self):
+    def prune(self, *, incoming=False):
         with self.guard:
-            old = [key for key, (_, at) in self.exports.items() if monotonic() - at > 1800]
-            old.extend(list(self.exports)[: max(0, len(self.exports) - 7)])
-            for key in set(old):
-                entry = self.exports.pop(key, None)
-                if entry:
-                    entry[0].cleanup()
+            cutoff = monotonic() - 1800
+            expired = [key for key, (_, at) in self.exports.items() if at < cutoff]
+            for key in expired:
+                self.exports.pop(key)[0].cleanup()
+            if incoming and len(self.exports) >= MAX_DOWNLOADS:
+                oldest = next(iter(self.exports))
+                self.exports.pop(oldest)[0].cleanup()
 
     def server_close(self):
         super().server_close()
@@ -230,8 +233,10 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
             return self.send(415, {"error": "Send a fixed-length JSON request."})
         try:
-            data = json.loads(raw.decode("utf-8"))
-        except (ValueError, UnicodeError, RecursionError):
+            data = parse_inputs(raw.decode("utf-8"), limit=MAX_BODY)
+        except ForgeError as exc:
+            return self.send(400, {"error": diagnostic(exc)})
+        except UnicodeError:
             return self.send(400, {"error": "Provide valid UTF-8 JSON."})
         if not self.server.work.acquire(blocking=False):
             return self.send(409, {"error": "A compilation is running. Wait for it to finish."})
@@ -248,7 +253,7 @@ class Handler(BaseHTTPRequestHandler):
                     data, Path(directory.name) / "workbook.xlsx" if directory else None
                 )
                 if directory:
-                    self.server.prune()
+                    self.server.prune(incoming=True)
                     key = secrets.token_hex(16)
                     with self.server.guard:
                         self.server.exports[key] = directory, monotonic()

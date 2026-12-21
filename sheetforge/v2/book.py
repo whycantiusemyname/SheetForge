@@ -18,7 +18,8 @@ from .types import bind
 from .xlsx import MAIN
 
 
-def _initial(grid, values):
+def bind_initial(grid, values):
+    """Validate editable initial values for both Studio preview and export."""
     if type(values) is not dict or values.keys() != {r.port.name for r in grid.inputs}:
         raise ForgeError("Supply the declared input names exactly once.")
     bound = {r.port.name: bind(r.port.type, values[r.port.name], r.port.name) for r in grid.inputs}
@@ -240,7 +241,7 @@ def export(
 ) -> Plan:
     """Keep initial values out of planning and validate the serialized formulas."""
     grid = plan(module, bitmap=bitmap, steps=steps)
-    initial = _initial(grid, values)
+    initial = bind_initial(grid, values)
     formulas = _formulas(grid)
     with publish_new(destination) as tmp:
         _write(tmp, grid, initial, formulas)

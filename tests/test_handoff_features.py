@@ -15,6 +15,12 @@ from sheetforge.v2.plan import plan
 from sheetforge.v2.types import bind
 from tests.formula_probe import Probe
 
+STACK_ORDER = """def stack_order(x: int, y: int):
+    a = []
+    a.append(x)
+    a.append(y)
+    return len(a), a.pop(), len(a), a.pop(), len(a)
+"""
 STACK = """def stack(a: "Int[4]"):
     out = []
     for x in a:
@@ -28,6 +34,13 @@ STACK = """def stack(a: "Int[4]"):
 UPDATE = """def update(a: "Int[129]", i: int, j: int, v: int):
     a[i] = v
     return a[j]
+"""
+STACK_WRITE = """def f(i: int, x: int, y: int):
+    a = []
+    a.append(x)
+    a.append(y)
+    a[i] += a.pop()
+    return a[0], len(a)
 """
 TOTAL = """def total(prices: "Int[4]", threshold: int):
     amount = 0
@@ -230,6 +243,59 @@ class HandoffFeatures(unittest.TestCase):
             [{"i": 0}, {"i": -1}],
         )
         self.compare("def f():\n out=[]\n return out.pop()", [{}])
+
+    def test_list_length_is_a_value_at_the_point_of_evaluation(self):
+        rows = [dict(x=x, y=y) for x, y in [(8, 2), (-3, 0), (5, 5)]]
+        for steps in (None, 1):
+            module, _ = self.compare(STACK_ORDER, rows, steps=steps)
+            for row in rows:
+                a = [row["x"], row["y"]]
+                expected = [len(a), a.pop(), len(a), a.pop(), len(a)]
+                self.assertEqual(list(Machine(module).run(row).outputs.values()), expected)
+        prefix = STACK_ORDER.split("    return")[0]
+        for expression, expected in [
+            ("len(a) + a.pop()", 4),
+            ("[len(a), a.pop(), len(a)]", [2, 2, 1]),
+            ("[a.pop() for i in range(2)]", [2, 8]),
+            ("[a.pop()] * 2", [2, 2]),
+        ]:
+            module, _ = self.compare(prefix + "    return " + expression, rows)
+            self.assertEqual(list(Machine(module).run(rows[0]).outputs.values()), [expected])
+
+    def test_comprehension_pops_once_per_row_then_repeats_the_scalar(self):
+        prefix = STACK_ORDER.split("    return")[0]
+        rows = [dict(x=8, y=2), dict(x=-3, y=0)]
+        module, _ = self.compare(
+            prefix + "    return [[a.pop()] * 3 for i in range(2)], len(a)", rows
+        )
+        for row in rows:
+            a = [row["x"], row["y"]]
+            expected = [[[a.pop()] * 3 for _ in range(2)], len(a)]
+            self.assertEqual(list(Machine(module).run(row).outputs.values()), expected)
+        self.compare(prefix + "    return [[a.pop()] * 2 for i in range(3)]", rows)
+        with self.assertRaisesRegex(ForgeError, "pop"):
+            compile_python(prefix + "    return [[a.pop()] * 129 for i in range(2)]")
+
+    def test_augmented_store_rechecks_live_length_after_pop(self):
+        rows = [dict(i=i, x=7, y=9) for i in (-1, 1, -2, 0, 2, -3, -1)]
+        module, _ = self.compare(STACK_WRITE, rows)
+        for row in rows:
+            a = [row["x"], row["y"]]
+            result = Machine(module).run(row)
+            try:
+                a[row["i"]] += a.pop()
+            except IndexError:
+                self.assertEqual((result.status, result.outputs), ("INDEX_ERROR", {}))
+            else:
+                self.assertEqual(list(result.outputs.values()), [a[0], len(a)])
+
+    def test_augmented_store_evaluates_index_only_once(self):
+        source = STACK_WRITE.replace("a[i]", "a[a.pop()]").replace(
+            "a.append(y)", "a.append(y)\n    a.append(i)"
+        )
+        module, _ = self.compare(source, [dict(i=i, x=7, y=9) for i in (-1, 1, 0)])
+        result = Machine(module).run(dict(i=-1, x=7, y=9))
+        self.assertEqual(list(result.outputs.values()), [18, 1])
 
     def test_bounded_list_rejections_and_unknown_capacity(self):
         for body in (

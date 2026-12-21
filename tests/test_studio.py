@@ -26,7 +26,9 @@ class StudioTests(unittest.TestCase):
         cls.server.server_close()
 
     def request(self, path, data=None, **headers):
-        body = json.dumps(data).encode() if data is not None else None
+        body = data
+        if data is not None and not isinstance(data, bytes):
+            body = json.dumps(data).encode()
         if body:
             headers = {
                 "Origin": self.url,
@@ -73,6 +75,21 @@ class StudioTests(unittest.TestCase):
             self.assertIn("attachment", headers["Content-Disposition"])
         self.assertEqual(len(set(links)), len(links))
 
+    def test_eight_downloads_stay_readable_until_the_ninth_export(self):
+        links = []
+        for i in range(9):
+            status, _, body = self.request(
+                "/api/export", {"source": f"def f(): return {i}", "values": {}}
+            )
+            self.assertEqual(status, 200, body)
+            links.append(json.loads(body)["download"])
+            if len(links) in (7, 8):
+                for _ in range(2):
+                    self.assertEqual(self.request(links[0])[0], 200)
+        self.assertEqual(self.request(links[0])[0], 404)
+        for url in links[1:]:
+            self.assertEqual(self.request(url)[0], 200)
+
     def test_dangerous_or_invalid_source_has_no_download(self):
         for source in (
             "import os",
@@ -88,6 +105,31 @@ class StudioTests(unittest.TestCase):
         )
         self.assertEqual(status, 400)
         self.assertNotIn("download", json.loads(body))
+
+    def test_duplicate_fields_do_not_silently_replace_source_or_inputs(self):
+        for payload in (
+            b'{"source":"def f(): return 1","source":"def f(): return 2","values":{}}',
+            b'{"source":"def f(x:int): return x","values":{"x":1,"x":2}}',
+        ):
+            for mode in ("preview", "export"):
+                status, _, body = self.request("/api/" + mode, payload)
+                self.assertEqual(status, 400, body)
+                self.assertIn("Duplicate input", json.loads(body)["error"]["message"])
+                self.assertNotIn("download", json.loads(body))
+
+    def test_preview_matches_initial_workbook_text_validation(self):
+        for mode in ("preview", "export"):
+            for text in ("中文", "\t", "valid"):
+                data = {"source": 'def f(s:"Text<8>"): return s', "values": {"s": text}}
+                status, _, body = self.request("/api/" + mode, data)
+                result = json.loads(body)
+                if text == "valid":
+                    self.assertEqual(status, 200, body)
+                    self.assertEqual(result["outputs"], {"s": text})
+                else:
+                    self.assertEqual(status, 400, body)
+                    self.assertIn("printable ASCII", result["error"]["message"])
+                    self.assertNotIn("download", result)
 
     def test_assertion_failure_remains_exportable(self):
         source = "def f(n:int):\n assert n>0\n return n"

@@ -1,6 +1,6 @@
 """Additional native workbook comparisons for the local-studio handoff."""
 
-from .test_handoff_features import STACK, TOTAL, UPDATE
+from .test_handoff_features import STACK, STACK_ORDER, STACK_WRITE, TOTAL, UPDATE
 
 
 def cases():
@@ -20,6 +20,8 @@ def cases():
         [{"a": a} for a in ([-2, 0, 3, 4], [9999999, 0, 1, 2], [1, 2, 3, 4])],
     )
     yield "stack", STACK, [{"a": a} for a in ([-2, 4, 0, 7], [-1] * 4, [1, 2, 3, 4], [0] * 4)]
+    yield "stack_order", STACK_ORDER, [dict(x=8, y=2), dict(x=-3, y=0), dict(x=5, y=5)]
+    yield "stack_write", STACK_WRITE, [dict(i=i, x=7, y=9) for i in (-1, 1, -2, 0, 2, -3, -1)]
     yield (
         "empty_stack",
         "def f(n:int):\n s=[]\n if n>0:\n  s.append(n)\n return s.pop()",
