@@ -132,6 +132,18 @@ class StudioTests(unittest.TestCase):
             self.assertEqual(status, 200, body)
             self.assertEqual(list(json.loads(body)["outputs"].values()), [8])
 
+    def test_source_nul_is_an_input_error_before_tokenization(self):
+        for route in ("inspect", "preview", "export"):
+            data = {"source": "def f(): return 1\n# bad\x00comment"}
+            if route != "inspect":
+                data["values"] = {}
+            status, _, body = self.request("/api/" + route, data)
+            self.assertEqual(status, 400, body)
+            self.assertIn("NUL", json.loads(body)["error"]["message"])
+            self.assertNotIn("download", json.loads(body))
+        valid = {"source": "def f(): return 1\n# escaped \\x00"}
+        self.assertEqual(self.request("/api/inspect", valid)[0], 200)
+
     def test_syntax_column_counts_utf8_bytes(self):
         for name in ("测试a", "abc", "αβ"):
             line = f" return {name} ? 2"

@@ -57,6 +57,9 @@ def upper_bounds(test, variables):
 def _tree(source):
     if type(source) is not str:
         raise ForgeError("Expected Python source as text.")
+    # Tokenizer exceptions for embedded NULs vary between Python releases.
+    if "\x00" in source:
+        raise ForgeError("Python source contains a NUL character. Remove it before compiling.")
     try:
         if len(source.encode("utf-8")) > MAX_BYTES:
             raise ForgeError(f"Reduce Python source to {MAX_BYTES} bytes.")

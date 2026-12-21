@@ -160,9 +160,13 @@ class _Region:
         a, b = (arg.args[0] for arg in args)
         if (a.height, a.width) != (b.height, b.width):
             raise ForgeError("SUMPRODUCT ranges must have the same shape.")
+        # Excel reports faults in argument order, then in row-major order
+        # within each range. Interleaving reads can hide the first error.
+        left = [self.cell(x) for x in a.cells]
+        right = [self.cell(y) for y in b.cells]
         total = literal(0)
-        for x, y in zip(a.cells, b.cells, strict=True):
-            product = self.g.emit(pos, "mul", INT, self.cell(x), self.cell(y))
+        for x, y in zip(left, right, strict=True):
+            product = self.g.emit(pos, "mul", INT, x, y)
             total = self.g.emit(pos, "add", INT, total, product)
         return total
 

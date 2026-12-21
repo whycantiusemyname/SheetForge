@@ -551,6 +551,41 @@ class WorksheetFrontEnd(unittest.TestCase):
             with self.subTest(text=text), self.assertRaises(ForgeError):
                 formula(text, "Bool")
 
+    def test_sumproduct_resolves_each_argument_before_the_next(self):
+        spec = {
+            "name": "dot",
+            "sheet": "Data",
+            "inputs": {"a": ["A1:A3", "Int[3]"], "i": ["B1", "Int"], "d": ["C1", "Int"]},
+            "outputs": {"total": ["J1", "Int"]},
+        }
+        for first, second in (
+            ("=INT(1/C1)", "=INDEX(A1:A3,B1,1)"),
+            ("=INDEX(A1:A3,B1,1)", "=INT(1/C1)"),
+        ):
+            for order in ("F1:F2,G1:G2", "G1:G2,F1:F2"):
+                spec["cells"] = {
+                    "F1": "=A1+1",
+                    "F2": first,
+                    "G1": second,
+                    "G2": "=A2+1",
+                    "J1": f"=SUMPRODUCT({order})",
+                }
+                machine = Machine(compile_sheet(spec))
+                priority = first if order.startswith("F") else second
+                both = "ZERO_DIVISION" if priority.startswith("=INT") else "INDEX_ERROR"
+                for i, d, expected in (
+                    (5, 0, both),
+                    (5, 1, "INDEX_ERROR"),
+                    (2, 0, "ZERO_DIVISION"),
+                    (2, 1, "RETURNED"),
+                ):
+                    result = machine.run({"a": [12, 7, 8], "i": i, "d": d})
+                    self.assertEqual(result.status, expected)
+                    if expected == "RETURNED":
+                        self.assertEqual(
+                            result.outputs["total"], 99 if first.startswith("=INT") else 69
+                        )
+
     def test_sumproduct_shape_type_and_overflow(self):
         args = dict(D1=2, D2=-3, E1=4, E2=5, F1=7, F2=8, G1=-2, G2=10)
         matrix = formula("=SUMPRODUCT(D1:E2,F1:G2)", **args)

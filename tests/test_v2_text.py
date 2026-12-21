@@ -36,6 +36,16 @@ SAMPLES = EXAMPLES / "v2"
 
 
 class TextForm(unittest.TestCase):
+    def test_source_nul_is_a_controlled_cli_error(self):
+        with TemporaryDirectory(dir=EXAMPLES.parent) as tmp:
+            source = Path(tmp) / "bad.py"
+            for raw in (b"\0", b"def f(): return 1\0", b"# x\0y\ndef f(): return 1"):
+                source.write_bytes(raw)
+                errors = io.StringIO()
+                with redirect_stderr(errors):
+                    self.assertEqual(main([str(source), "--check"]), 2)
+                self.assertIn("NUL", errors.getvalue())
+
     def test_redirected_cli_keeps_unicode_ir_and_reports_published_workbook(self):
         with TemporaryDirectory(dir=EXAMPLES.parent) as tmp:
             source = Path(tmp) / "calc.py"
