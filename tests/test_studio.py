@@ -8,7 +8,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from sheetforge.studio.server import Studio, compile_request
+from sheetforge.studio.server import Handler, Studio, compile_request
 from tests.test_handoff_features import TOTAL
 
 
@@ -104,6 +104,22 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(self.request(links[0])[0], 404)
         for url in links[1:]:
             self.assertEqual(self.request(url)[0], 200)
+
+    def test_compile_slot_is_free_before_reply_on_success_and_error(self):
+        observed = []
+        send = Handler.send
+
+        def observe(handler, status, body, *args, **kwargs):
+            if handler.server is self.server:
+                observed.append((status, handler.server.work.locked()))
+            return send(handler, status, body, *args, **kwargs)
+
+        data = {"source": "def f(x:int): return x+1", "values": {"x": 7}}
+        with patch.object(Handler, "send", observe):
+            for route in ("/api/preview", "/api/export"):
+                self.assertEqual(self.request(route, dict(data, max_rows=0))[0], 400)
+                self.assertEqual(self.request(route, data)[0], 200)
+        self.assertEqual(observed, [(400, False), (200, False)] * 2)
 
     def test_helper_row_limit_matches_preview_and_download(self):
         data = {"source": "def f(x:int): return x+1", "values": {"x": 7}}

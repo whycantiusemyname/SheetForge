@@ -261,6 +261,21 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(400, {"error": "Provide valid UTF-8 JSON."})
         if not self.server.work.acquire(blocking=False):
             return self.send(409, {"error": "A compilation is running. Wait for it to finish."})
+        try:
+            status, result = self._compile(path, data)
+        except (ForgeError, OSError, UnicodeError, ValueError, RecursionError) as exc:
+            status, result = 400, {"error": diagnostic(exc)}
+        except Exception:
+            status, result = (
+                500,
+                {"error": "Internal compiler error. No new download was published."},
+            )
+        finally:
+            # A client can issue its next request as soon as the response arrives.
+            self.server.work.release()
+        self.send(status, result)
+
+    def _compile(self, path, data):
         directory = None
         try:
             if path == "/api/inspect":
@@ -281,18 +296,13 @@ class Handler(BaseHTTPRequestHandler):
                         if not closed:
                             self.server.exports[key] = directory, monotonic()
                     if closed:
-                        return self.send(503, {"error": "Studio closed before export completed."})
+                        return 503, {"error": "Studio closed before export completed."}
                     directory = None
                     result["download"] = "/download/" + key
-            self.send(200, result)
-        except (ForgeError, OSError, UnicodeError, ValueError, RecursionError) as exc:
-            self.send(400, {"error": diagnostic(exc)})
-        except Exception:
-            self.send(500, {"error": "Internal compiler error. No new download was published."})
+            return 200, result
         finally:
             if directory:
                 directory.cleanup()
-            self.server.work.release()
 
 
 def main():
