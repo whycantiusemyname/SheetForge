@@ -69,7 +69,11 @@ def _tree(source):
                 raise ForgeError("Use at most 4096 tokens and 48 delimiter levels.")
         tree = ast.parse(source, mode="exec", feature_version=(3, 12))
     except SyntaxError as exc:
-        raise ForgeError(f"Python {exc.lineno}:{exc.offset} {exc.msg}") from exc
+        # SyntaxError is character-based, whereas AST offsets count UTF-8 bytes.
+        column = exc.offset
+        if exc.text and column and column > 0:
+            column = len(exc.text[: column - 1].encode("utf-8")) + 1
+        raise ForgeError(f"Python {exc.lineno}:{column} {exc.msg}") from exc
     except (RecursionError, tokenize.TokenError, UnicodeError, OverflowError) as exc:
         raise ForgeError("Invalid or overly nested Python source.") from exc
     pending = [(tree, 1)]

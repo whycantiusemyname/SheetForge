@@ -188,6 +188,7 @@ async function run(mode) {
   invalidate();
   const rev = revision;
   busy = true;
+  $("example").disabled = $("sync").disabled = true;
   $("preview").disabled = $("export").disabled = true;
   $("busy").textContent =
     mode === "export"
@@ -203,10 +204,13 @@ async function run(mode) {
       form(info);
       throw "The signature changed. Check the generated inputs, then compile again.";
     }
+    schema = info;
+    $("function").textContent = info.name;
     const data = {
       source: $("source").value,
       values: values(),
       steps: $("steps").value ? Number($("steps").value) : null,
+      max_rows: $("maxRows").value ? Number($("maxRows").value) : null,
       bitmap: $("bitmap").value.trim() || null,
     };
     const result = await post(`/api/${mode}`, data);
@@ -215,6 +219,7 @@ async function run(mode) {
     if (rev === revision) error(err);
   } finally {
     busy = false;
+    $("example").disabled = $("sync").disabled = false;
     $("preview").disabled = $("export").disabled = false;
     $("busy").textContent =
       rev === revision
@@ -240,7 +245,7 @@ $("source").addEventListener("keydown", (e) => {
     lines();
   }
 });
-for (const id of ["steps", "bitmap"])
+for (const id of ["steps", "maxRows", "bitmap"])
   $(id).addEventListener("input", invalidate);
 $("sync").addEventListener("click", () => {
   const defaults = schema
@@ -262,6 +267,7 @@ async function choose() {
   invalidate();
   $("source").value = example.source;
   $("steps").value = example.steps || "";
+  $("maxRows").value = "";
   $("bitmap").value = example.bitmap || "";
   lines();
   await inspect(example.values);

@@ -51,6 +51,12 @@ TOTAL = """def total(prices: "Int[4]", threshold: int):
 """
 
 
+ESCAPES = """def f(flag: bool):
+    s = "_x0041_" if flag else "!"
+    return s, len(s), s == "A", "_x000D_", "_x56DB_", "FILTER(", "$A$1", "_xlfn.A"
+"""
+
+
 class HandoffFeatures(unittest.TestCase):
     def compare(self, source, batches, *, steps=None):
         module = compile_python(source)
@@ -182,6 +188,17 @@ class HandoffFeatures(unittest.TestCase):
         with self.assertRaises(ForgeError):
             compile_python('def f(s:"Text<8>") -> "Text<2>":\n return s')
 
+    def test_text_literal_survives_excel_and_writer_escapes(self):
+        self.compare(ESCAPES, [{"flag": x} for x in (True, False, True)])
+        for value in ('x"FILTER("_x0041_', "SORT(MAP(SEQUENCE(XLOOKUP(", "_x005F_x0041_", "$"):
+            self.compare(f"def f(): return {value!r}", [{}])
+        with TemporaryDirectory(dir=".") as root:
+            path = Path(root) / "escaped.xlsx"
+            export(compile_python('def f(s:"Text<32>"): return s'), {"s": "_x0041_"}, path)
+            probe = Probe(path)
+            probe.calculate({})
+            self.assertEqual(probe.get("Run", "C12"), "_x0041_")
+
     def test_text_invalid_edit_and_recovery(self):
         with TemporaryDirectory(dir=".") as root:
             g = export(
@@ -193,6 +210,10 @@ class HandoffFeatures(unittest.TestCase):
             for value, status in [
                 ("x" * 129, "INPUT_ERROR"),
                 ("中文", "INPUT_ERROR"),
+                ("\t", "INPUT_ERROR"),
+                ("a\nb", "INPUT_ERROR"),
+                ("\x7f", "INPUT_ERROR"),
+                (" ~", "RETURNED"),
                 (1, "INPUT_ERROR"),
                 ("=1+1", "RETURNED"),
                 ("", "RETURNED"),

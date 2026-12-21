@@ -7,6 +7,7 @@ from .layout import (
     FIRST_INPUT,
     MAX_BLOCK_VISITS,
     MAX_EXCEL_STEPS,
+    MAX_HELPER_ROWS,
     MAX_ROWS,
     BudgetExceeded,
     Plan,
@@ -128,12 +129,22 @@ class _Planner(Lowering):
         return incoming
 
 
-def plan(module: Module, *, bitmap: str | None = None, steps: int | None = None) -> Plan:
+def plan(
+    module: Module,
+    *,
+    bitmap: str | None = None,
+    steps: int | None = None,
+    max_rows: int | None = None,
+) -> Plan:
     """The API deliberately accepts no input values. Never specialize to a sample."""
     verify(module)
     if steps is not None and (type(steps) is not int or not 1 <= steps <= MAX_EXCEL_STEPS):
         raise ForgeError(f"Choose an integer Excel step budget in [1, {MAX_EXCEL_STEPS}].")
     planner = _Planner(module)
+    if max_rows is not None:
+        if type(max_rows) is not int or not 1 <= max_rows <= MAX_HELPER_ROWS:
+            raise ForgeError(f"Choose an integer helper row limit in [1, {MAX_HELPER_ROWS}].")
+        planner.row_limit = max_rows
     fn = planner.functions[module.entry]
     inputs, first = regions(fn.inputs, FIRST_INPUT)
     outputs, _ = regions(fn.outputs, first + 2)

@@ -48,9 +48,15 @@ _BINARY = {
 }
 
 
+def _decode_excel(text):
+    # Decode once: _x005F_x0041_ represents the seven literal characters _x0041_.
+    return re.sub(r"_x([0-9A-Fa-f]{4})_", lambda m: chr(int(m[1], 16)), text)
+
+
 def parse(body):
     """Precedence climbing over the small, closed formula vocabulary."""
-    tokens = _TOKENS.findall(body.replace("$", "").replace("_xlfn.", "")) + [None]
+    body = re.sub(r'("(?:[^"]|"")*")|\$|_xlfn\.', lambda m: m[1] or "", body)
+    tokens = _TOKENS.findall(body) + [None]
     pos = 0
 
     def take(expected=None):
@@ -69,7 +75,7 @@ def parse(body):
         elif word == "-":
             left = ("NEG", expression(5))
         elif word[0] == '"':
-            left = word[1:-1].replace('""', '"')
+            left = _decode_excel(word[1:-1].replace('""', '"'))
         elif word.isdecimal():
             left = int(word)
         elif word in ("TRUE", "FALSE"):
@@ -105,7 +111,8 @@ class Probe:
         self.constants = {}
         with ZipFile(path) as book:
             strings = [
-                "".join(s.itertext()) for s in ET.fromstring(book.read("xl/sharedStrings.xml"))
+                _decode_excel("".join(s.itertext()))
+                for s in ET.fromstring(book.read("xl/sharedStrings.xml"))
             ]
             tabs = ET.fromstring(book.read("xl/workbook.xml")).iter(_NS + "sheet")
             for i, name in enumerate((t.get("name") for t in tabs), 1):

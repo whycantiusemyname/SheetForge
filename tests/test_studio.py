@@ -52,6 +52,9 @@ class StudioTests(unittest.TestCase):
         status, _, body = self.request("/api/config")
         config = json.loads(body)
         self.assertEqual(len(config["examples"]), 4)
+        qr = next(e for e in config["examples"] if e["id"] == "qr_v3")
+        self.assertEqual(qr["values"]["message"], "https://codeolympics.com/winter-2026/")
+        self.assertEqual(qr["bitmap"], "matrix")
         self.assertEqual(config["token"], self.server.token)
 
     def test_unknown_function_two_exports_and_edit_semantics(self):
@@ -89,6 +92,27 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(self.request(links[0])[0], 404)
         for url in links[1:]:
             self.assertEqual(self.request(url)[0], 200)
+
+    def test_helper_row_limit_matches_preview_and_download(self):
+        data = {"source": "def f(x:int): return x+1", "values": {"x": 7}}
+        for route in ("/api/preview", "/api/export"):
+            for limit in (True, 0, 1, 400001):
+                status, _, body = self.request(route, dict(data, max_rows=limit))
+                self.assertEqual(status, 400)
+                self.assertNotIn("download", json.loads(body))
+            status, _, body = self.request(route, dict(data, max_rows=320000))
+            self.assertEqual(status, 200, body)
+            self.assertEqual(list(json.loads(body)["outputs"].values()), [8])
+
+    def test_syntax_column_counts_utf8_bytes(self):
+        for name in ("测试a", "abc", "αβ"):
+            line = f" return {name} ? 2"
+            status, _, body = self.request(
+                "/api/inspect", {"source": f"def f({name}:int):\n{line}"}
+            )
+            self.assertEqual(status, 400)
+            error = json.loads(body)["error"]
+            self.assertEqual((error["line"], error["column"]), (2, line.encode().index(b"?") + 1))
 
     def test_dangerous_or_invalid_source_has_no_download(self):
         for source in (

@@ -237,10 +237,16 @@ def _audit(path, grid, formulas):
 
 
 def export(
-    module, values, destination: Path, *, bitmap: str | None = None, steps: int | None = None
+    module,
+    values,
+    destination: Path,
+    *,
+    bitmap: str | None = None,
+    steps: int | None = None,
+    max_rows: int | None = None,
 ) -> Plan:
     """Keep initial values out of planning and validate the serialized formulas."""
-    grid = plan(module, bitmap=bitmap, steps=steps)
+    grid = plan(module, bitmap=bitmap, steps=steps, max_rows=max_rows)
     initial = bind_initial(grid, values)
     formulas = _formulas(grid)
     with publish_new(destination) as tmp:

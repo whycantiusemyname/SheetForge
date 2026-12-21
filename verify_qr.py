@@ -15,19 +15,20 @@ from pathlib import Path
 
 import zxingcpp
 
-from examples.v2.qr_v1 import qr_v1
+from examples.v2.qr_v3 import qr_v3
 from sheetforge.v2 import Machine, compile_python
 from sheetforge.v2.codec import dumps, loads
 
 ROOT = Path(__file__).resolve().parent
-SOURCE = ROOT / "examples/v2/qr_v1.py"
+SOURCE = ROOT / "examples/v2/qr_v3.py"
+WEBSITE = "https://codeolympics.com/winter-2026/"
 SEED = 20261220
 
 
 def decode(matrix):
     # Four white modules on each side. Use a raw grayscale buffer, no image file.
     scale = 5
-    width = 29 * scale
+    width = (len(matrix) + 8) * scale
     image = bytearray(b"\xff" * (width * width))
     for y, row in enumerate(matrix, 4):
         for x, value in enumerate(row, 4):
@@ -49,26 +50,28 @@ def score(matrix):
     patterns = sum(
         40
         for line in lines
-        for i in range(11)
+        for i in range(len(line) - 10)
         if "".join(map(str, line[i : i + 11])) in ("10111010000", "00001011101")
     )
     squares = sum(
         3
         for top, bottom in zip(matrix, matrix[1:], strict=False)
-        for x in range(20)
+        for x in range(len(top) - 1)
         if top[x] == bottom[x] == top[x + 1] == bottom[x + 1]
     )
     dark = sum(map(sum, matrix))
-    ratio = 10 * (abs(100 * dark - 50 * 441) // (5 * 441))
+    area = len(matrix) ** 2
+    ratio = 10 * (abs(100 * dark - 50 * area) // (5 * area))
     return runs + patterns + squares + ratio
 
 
 def sample_set(count):
     rng = random.Random(SEED)
-    for size in range(1, 18):
+    special = {len(s): s for s in ("SheetForge", WEBSITE, WEBSITE + "brief/")}
+    for size in range(1, 54):
         for trial in range(count):
             if trial == 0:
-                yield ("SheetForge" if size == 10 else "A" * size)
+                yield special.get(size, "A" * size)
             elif trial == 1:
                 yield (" ~" * size)[:size]
             else:
@@ -81,12 +84,12 @@ def reference(payload, mask):
     code = QrCode.encode_segments(
         [QrSegment.make_bytes(payload)],
         QrCode.Ecc.LOW,
-        minversion=1,
-        maxversion=1,
+        minversion=3,
+        maxversion=3,
         mask=mask,
         boostecl=False,
     )
-    return [[int(code.get_module(x, y)) for x in range(21)] for y in range(21)]
+    return [[int(code.get_module(x, y)) for x in range(29)] for y in range(29)]
 
 
 def check(count):
@@ -98,13 +101,13 @@ def check(count):
     digest = hashlib.sha256()
     for msg in sample_set(count):
         payload = msg.encode("ascii")
-        result = machine.run({"message": msg}, steps=300_000, work=15_000_000)
+        result = machine.run({"message": msg}, steps=400_000, work=30_000_000)
         if result.status != "RETURNED":
             raise AssertionError((msg, result.status, result.fault))
         matrix, mask, scores, words = (
             result.outputs[k] for k in ("matrix", "chosen_mask", "scores", "words")
         )
-        if (matrix, mask, scores, words) != qr_v1(msg):
+        if (matrix, mask, scores, words) != qr_v3(msg):
             raise AssertionError(f"CPython mismatch on {msg!r}")
         candidates = [reference(payload, i) for i in range(8)]
         penalties = list(map(score, candidates))
@@ -125,10 +128,10 @@ def check(count):
         "zxing-cpp": version("zxing-cpp"),
         "seed": SEED,
         "samples_per_length": count,
-        "lengths": [1, 17],
+        "lengths": [1, 53],
         "cpython_matches": total,
         "same_mask_matrices": total,
-        "modules_compared": 441 * total,
+        "modules_compared": 841 * total,
         "independently_scored_candidates": total * 8,
         "decoded_byte_matches": total,
         "mask_counts": dict(sorted(chosen.items())),

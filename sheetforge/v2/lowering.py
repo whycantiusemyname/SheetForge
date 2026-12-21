@@ -86,6 +86,7 @@ class PendingArray:
 class Lowering:
     def __init__(self):
         self.rows = []
+        self.row_limit = MAX_ROWS
         self.state = EMPTY
         self.origin = ""
         self.work = 0
@@ -113,8 +114,8 @@ class Lowering:
             raise BudgetExceeded(f"Excel planning work exceeds {self.work_limit} at {self.origin}.")
 
     def append(self, op, value="", status=""):
-        if len(self.rows) >= MAX_ROWS:
-            raise BudgetExceeded(f"More than {MAX_ROWS} helper rows at {self.origin}.")
+        if len(self.rows) >= self.row_limit:
+            raise BudgetExceeded(f"More than {self.row_limit} helper rows at {self.origin}.")
         if max(len(value), len(status)) > MAX_FORMULA:
             raise BudgetExceeded(f"Formula longer than {MAX_FORMULA} characters at {self.origin}.")
         self.rows.append(Row(op, value, status, self.origin))
@@ -145,8 +146,9 @@ class Lowering:
         for name in region.cells():
             a = f"Run!{name}"
             if t.kind == "Text":
+                # Printable ASCII is the closed interval [79 - 47, 79 + 47].
                 checks = [
-                    f"IF(LEN({a})>={i},_xlfn.UNICODE(MID({a},{i},1))<128,TRUE())"
+                    f"IF(LEN({a})>={i},ABS(_xlfn.UNICODE(MID({a},{i},1))-79)<=47,TRUE())"
                     for i in range(1, t.width + 1)
                 ]
                 if t.width > 40:

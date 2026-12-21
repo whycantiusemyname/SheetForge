@@ -11,7 +11,7 @@ from ..ir import ForgeError
 from ..worker import compile_text
 from .codec import dumps, load, load_json
 from .diagnostics import cost
-from .layout import MAX_EXCEL_STEPS, BudgetExceeded, Unsupported
+from .layout import MAX_EXCEL_STEPS, MAX_HELPER_ROWS, MAX_ROWS, BudgetExceeded, Unsupported
 from .legacy import lift
 from .plan import plan
 from .python import compile_python
@@ -89,11 +89,18 @@ def main(argv=None):
         "--work", type=int, help="Separate work budget for reference execution only"
     )
     parser.add_argument("--trace", type=int, default=0, help="Maximum recorded block visits")
+    parser.add_argument(
+        "--max-rows",
+        type=int,
+        help=f"Excel helper row limit (1–{MAX_HELPER_ROWS}, default {MAX_ROWS})",
+    )
     args = parser.parse_args(argv)
     if args.trace and (args.ir or args.check or args.plan or args.output):
         parser.error("--trace needs execution")
     if args.bitmap is not None and not (args.output or args.plan):
         parser.error("--bitmap requires --plan or --output")
+    if args.max_rows is not None and not (args.output or args.plan):
+        parser.error("--max-rows requires --plan or --output")
     if args.work is not None and (args.output or args.plan or args.check or args.ir):
         parser.error("--work needs reference execution")
     if args.steps is not None and (args.check or args.ir):
@@ -126,7 +133,7 @@ def main(argv=None):
             )
             return 0
         if args.plan:
-            grid = plan(mod, bitmap=args.bitmap, steps=args.steps)
+            grid = plan(mod, bitmap=args.bitmap, steps=args.steps, max_rows=args.max_rows)
             target = "static Excel" if grid.steps is None else f"bounded Excel ({grid.steps} steps)"
             print(
                 f"{grid.name} fits {target} with {grid.count} formulas, "
@@ -144,7 +151,14 @@ def main(argv=None):
                 if exc.name != "xlsxwriter":
                     raise
                 raise ForgeError("Install the pinned XlsxWriter package for .xlsx output.") from exc
-            grid = export(mod, values, args.output, bitmap=args.bitmap, steps=args.steps)
+            grid = export(
+                mod,
+                values,
+                args.output,
+                bitmap=args.bitmap,
+                steps=args.steps,
+                max_rows=args.max_rows,
+            )
             print(f"Created {args.output} with {grid.count} formulas.")
             return 0
         result = Machine(mod).run(

@@ -1,0 +1,35 @@
+{
+  "engine": "Microsoft Excel 16.0 build 20625",
+  "xlsx_sha256": "972bbc92eb313bec332d1d56b3d79b29093ccc7fe39473e931b3f35f180e742f",
+  "pymupdf": "1.27.2.2",
+  "zxing-cpp": "3.1.1",
+  "input": "Run!C8",
+  "website_decodes_before_corpus": [
+    "https://codeolympics.com/winter-2026/",
+    "https://codeolympics.com/winter-2026/brief/"
+  ],
+  "method": "Excel PDF, complete first page at 144 dpi, grayscale",
+  "seed": 20261220,
+  "samples_per_length": 1,
+  "lengths": [
+    1,
+    53
+  ],
+  "calculation_matches": 53,
+  "decoded_byte_matches": 53,
+  "modules_compared": 44573,
+  "mask_counts": {
+    "0": 36,
+    "1": 7,
+    "2": 2,
+    "3": 1,
+    "4": 1,
+    "5": 3,
+    "6": 1,
+    "7": 2
+  },
+  "invalid_edits": 3,
+  "recovered": true,
+  "median_edit_to_status_ms": 712.53,
+  "results_sha256": "16bc43a4769d500b33b53f40f50421cec8656a9153198c9dbe98b4564f4f0e8f"
+}

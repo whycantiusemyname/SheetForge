@@ -1,9 +1,10 @@
 """Additional native workbook comparisons for the local-studio handoff."""
 
-from .test_handoff_features import STACK, STACK_ORDER, STACK_WRITE, TOTAL, UPDATE
+from .test_handoff_features import ESCAPES, STACK, STACK_ORDER, STACK_WRITE, TOTAL, UPDATE
 
 
 def cases():
+    yield "literal_escapes", ESCAPES, [{"flag": x} for x in (True, False, True)]
     yield (
         "any_all",
         'def f(a:"Int[3]"):\n return any(a),all(a)',

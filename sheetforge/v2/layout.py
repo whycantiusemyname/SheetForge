@@ -9,6 +9,7 @@ from .model import Port
 from .types import Array
 
 MAX_ROWS = 240_000
+MAX_HELPER_ROWS = 400_000
 MAX_BLOCK_VISITS = 400_000
 MAX_FORMULA = 4096
 CHOOSE_LIMIT = 128
@@ -110,7 +111,14 @@ class TextValue:
 
 def atom(arg):
     if isinstance(arg, TextValue):
-        return arg.value if arg.reference else '"' + arg.value.replace('"', '""') + '"'
+        if arg.reference:
+            return arg.value
+        # Excel decodes OOXML _xHHHH_ sequences even inside quoted formulas.
+        # XlsxWriter also expands names like FILTER( inside those quotes.
+        # Split the tokens so only Excel's concatenated result contains them.
+        literal = arg.value.replace('"', '""')
+        safe = literal.replace("_x", '_"&"x').replace("(", '"&"(')
+        return f'("{safe}")' if safe != literal else f'"{literal}"'
 
     if type(arg) is bool:
         return "TRUE()" if arg else "FALSE()"

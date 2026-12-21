@@ -1,0 +1,31 @@
+{
+  "path": "annotated Python -> v2 text -> parsed IR -> reference machine",
+  "qrcodegen": "1.8.0",
+  "zxing-cpp": "3.1.1",
+  "seed": 20261220,
+  "samples_per_length": 1,
+  "lengths": [
+    1,
+    53
+  ],
+  "cpython_matches": 53,
+  "same_mask_matrices": 53,
+  "modules_compared": 44573,
+  "independently_scored_candidates": 424,
+  "decoded_byte_matches": 53,
+  "mask_counts": {
+    "0": 36,
+    "1": 7,
+    "2": 2,
+    "3": 1,
+    "4": 1,
+    "5": 3,
+    "6": 1,
+    "7": 2
+  },
+  "peak_steps": 307277,
+  "peak_work": 19688633,
+  "source_sha256": "b92e4a86c721e991f58dc3a567efc4b4f78e31e2d4834dff49944443adfb56ac",
+  "ir_sha256": "82fe1c86515120fb55cc1ec75bb4804ae53d7f4b510add554dba17a1db3b4d91",
+  "results_sha256": "16bc43a4769d500b33b53f40f50421cec8656a9153198c9dbe98b4564f4f0e8f"
+}

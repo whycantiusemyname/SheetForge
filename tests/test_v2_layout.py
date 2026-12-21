@@ -229,15 +229,18 @@ class LayoutTests(FormulaCase):
 
         root = EXAMPLES.parent
         path = root / "outputs/winter26-precision/SheetForge-QR.xlsx"
-        evidence = json.loads((root / "docs/qr-verification.json").read_text("utf-8"))
+        evidence = json.loads((root / "docs/qr-v3-verification.json").read_text("utf-8"))
         from sheetforge.v2.codec import dumps
 
-        source = (SAMPLES / "qr_v1.py").read_text("utf-8")
+        source = (SAMPLES / "qr_v3.py").read_text("utf-8")
         self.assertEqual(
             evidence["ir_sha256"], sha256(dumps(compile_python(source)).encode()).hexdigest()
         )
         with ZipFile(path) as archive:
             self.assertFalse(any("media/" in n or n.endswith(".bin") for n in archive.namelist()))
             raw = archive.read("xl/worksheets/sheet1.xml")
-            self.assertEqual(raw.count(b"<f>"), 443)
-            self.assertIn(b"H6:AB26", raw)
+            self.assertEqual(raw.count(b"<f>"), 843)
+            self.assertIn(b"H6:AJ34", raw)
+            self.assertIn(
+                b"https://codeolympics.com/winter-2026/", archive.read("xl/sharedStrings.xml")
+            )

@@ -18,9 +18,9 @@ from time import perf_counter
 import pymupdf
 import zxingcpp
 
-from examples.v2.qr_v1 import qr_v1
+from examples.v2.qr_v3 import qr_v3
 from tests.excel import isolated_excel, open_book
-from verify_qr import ROOT, SEED, sample_set
+from verify_qr import ROOT, SEED, WEBSITE, sample_set
 
 BOOK = ROOT / "outputs/winter26-precision/SheetForge-QR.xlsx"
 
@@ -28,6 +28,18 @@ BOOK = ROOT / "outputs/winter26-precision/SheetForge-QR.xlsx"
 def require(ok, msg):
     if not ok:
         raise AssertionError(msg)
+
+
+def decode_page(page, pdf):
+    page.ExportAsFixedFormat(0, str(pdf))
+    with pymupdf.open(pdf) as document:
+        require(len(document) == 1, "Unexpected print area.")
+        gray = document[0].get_pixmap(dpi=144, colorspace=pymupdf.csGRAY)
+        raster = memoryview(gray.samples).cast("B", (gray.height, gray.width))
+        hit = zxingcpp.read_barcode(raster)
+        require(hit is not None, "No QR code found on the full Excel page.")
+    pdf.unlink()
+    return hit.bytes
 
 
 def check(count):
@@ -43,6 +55,14 @@ def check(count):
         engine = f"{app.Name} {app.Version} build {int(app.Build)}"
         require(page.Range("C4").Value2 == "RETURNED", "The default workbook did not calculate.")
         app.CalculateFullRebuild()
+        # Scan the untouched demo before replacing the input with the seeded corpus.
+        links = [WEBSITE, WEBSITE + "brief/"]
+        for i, link in enumerate(links):
+            if i:
+                page.Range("C8").Value2 = link
+            require(page.Range("C8").Value2 == link, "Unexpected website in C8.")
+            decoded = decode_page(page, Path(folder) / f"site-{i}.pdf")
+            require(decoded == link.encode("ascii"), "Website did not survive page decoding.")
         for index, message in enumerate(sample_set(count), 1):
             start = perf_counter()
             # Excel consumes a leading apostrophe as its text-entry prefix.
@@ -52,46 +72,43 @@ def check(count):
             edit_ms.append((perf_counter() - start) * 1000)
             require(page.Range("C8").Value2 == message, f"Input changed at {index}")
             require(status == "RETURNED", (index, status))
-            matrix = [list(map(int, row)) for row in page.Range("H6:AB26").Value2]
+            matrix = [list(map(int, row)) for row in page.Range("H6:AJ34").Value2]
             mask = int(page.Range("C14").Value2)
-            scores = [row[0] for row in details.Range("C36:C43").Value2]
-            words = [row[0] for row in details.Range("C45:C70").Value2]
+            scores = [row[0] for row in details.Range("C44:C51").Value2]
+            words = [row[0] for row in details.Range("C53:C122").Value2]
             require(
-                (matrix, mask, scores, words) == qr_v1(message), f"Calculation mismatch at {index}"
+                (matrix, mask, scores, words) == qr_v3(message), f"Calculation mismatch at {index}"
             )
             payload = message.encode("ascii")
             pdf = Path(folder) / f"page-{index}.pdf"
-            page.ExportAsFixedFormat(0, str(pdf))
-            with pymupdf.open(pdf) as document:
-                require(len(document) == 1, "Unexpected print area.")
-                gray = document[0].get_pixmap(dpi=144, colorspace=pymupdf.csGRAY)
-                raster = memoryview(gray.samples).cast("B", (gray.height, gray.width))
-                hit = zxingcpp.read_barcode(raster)
-                require(hit is not None and hit.bytes == payload, f"Decode mismatch at {index}")
-            pdf.unlink()
+            require(decode_page(page, pdf) == payload, f"Decode mismatch at {index}")
             masks[mask] += 1
             digest.update(payload + b"\0" + bytes([mask]) + bytes(sum(matrix, [])))
             if index % 50 == 0:
                 print(f"Checked {index} full Excel pages", file=sys.stderr, flush=True)
         for invalid, expected in [
-            ("A" * 18, "INPUT_ERROR"),
+            ("A" * 54, "INPUT_ERROR"),
             ("汉字", "INPUT_ERROR"),
             ("", "ASSERTION_FAILED"),
         ]:
             page.Range("C8").Value2 = invalid
             require(page.Range("C4").Value2 == expected, f"Missing input guard for {invalid!r}")
             require(
-                all(c == "" for row in page.Range("H6:AB26").Value2 for c in row),
+                all(c == "" for row in page.Range("H6:AJ34").Value2 for c in row),
                 "The previous image remained after an error.",
             )
-        page.Range("C8").Value2 = "SheetForge"
+        page.Range("C8").Value2 = WEBSITE
         require(
-            page.Range("C4").Value2 == "RETURNED" and page.Range("C14").Value2 == 1,
+            page.Range("C4").Value2 == "RETURNED" and page.Range("C14").Value2 == 2,
             "The worksheet did not recover.",
         )
+        require(
+            decode_page(page, Path(folder) / "recovered.pdf") == WEBSITE.encode("ascii"),
+            "Recovered page did not decode to the event.",
+        )
     results = digest.hexdigest()
-    if count == 15:
-        reference = json.loads((ROOT / "docs/qr-verification.json").read_text("utf-8"))
+    if count == 1:
+        reference = json.loads((ROOT / "docs/qr-v3-verification.json").read_text("utf-8"))
         require(results == reference["results_sha256"], "Mismatch with independent IR test corpus")
     return {
         "engine": engine,
@@ -99,13 +116,14 @@ def check(count):
         "pymupdf": version("pymupdf"),
         "zxing-cpp": version("zxing-cpp"),
         "input": "Run!C8",
+        "website_decodes_before_corpus": links,
         "method": "Excel PDF, complete first page at 144 dpi, grayscale",
         "seed": SEED,
         "samples_per_length": count,
-        "lengths": [1, 17],
+        "lengths": [1, 53],
         "calculation_matches": len(edit_ms),
         "decoded_byte_matches": len(edit_ms),
-        "modules_compared": 441 * len(edit_ms),
+        "modules_compared": 841 * len(edit_ms),
         "mask_counts": dict(sorted(masks.items())),
         "invalid_edits": 3,
         "recovered": True,

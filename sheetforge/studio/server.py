@@ -16,6 +16,7 @@ from ..inputs import parse_inputs
 from ..ir import ForgeError
 from ..v2.book import bind_initial, export
 from ..v2.diagnostics import cost, diagnostic
+from ..v2.layout import MAX_WORK
 from ..v2.plan import plan
 from ..v2.python import compile_python
 from ..v2.runtime import Machine
@@ -27,7 +28,7 @@ MAX_DOWNLOADS = 8
 EXAMPLES = {
     "weighted": ("Weighted score", {}),
     "routes": ("Shortest routes", {"steps": 1100}),
-    "qr_v1": ("QR code", {"bitmap": "matrix"}),
+    "qr_v3": ("QR code", {"bitmap": "matrix"}),
     "diamond": ("Diamond outline", {"bitmap": "matrix"}),
 }
 
@@ -52,8 +53,8 @@ def interface(module):
 
 
 def compile_request(data, destination=None):
-    if type(data) is not dict or set(data) - {"source", "values", "steps", "bitmap"}:
-        raise ForgeError("Supply source, values and optional steps/bitmap fields.")
+    if type(data) is not dict or set(data) - {"source", "values", "steps", "bitmap", "max_rows"}:
+        raise ForgeError("Supply source, values and optional steps, bitmap or max_rows fields.")
     module = compile_python(data.get("source"))
     values = data.get("values")
     steps, bitmap = data.get("steps"), data.get("bitmap")
@@ -62,11 +63,17 @@ def compile_request(data, destination=None):
     started = perf_counter()
     # Export returns its own single plan: do not plan the same download twice.
     if destination is not None:
-        grid = export(module, values, destination, bitmap=bitmap, steps=steps)
+        grid = export(
+            module, values, destination, bitmap=bitmap, steps=steps, max_rows=data.get("max_rows")
+        )
     else:
-        grid = plan(module, bitmap=bitmap, steps=steps)
+        grid = plan(module, bitmap=bitmap, steps=steps, max_rows=data.get("max_rows"))
         bind_initial(grid, values)
-    result = Machine(module).run(values, **({"steps": steps} if steps is not None else {}))
+    # Studio has already planned the workbook. Give the reference run the same
+    # bounded work budget as the planner, including for large static arrays.
+    result = Machine(module).run(
+        values, work=MAX_WORK, **({"steps": steps} if steps is not None else {})
+    )
     return {
         "interface": interface(module),
         "status": result.status,

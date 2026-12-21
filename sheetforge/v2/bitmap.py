@@ -29,10 +29,10 @@ def render(book, sheet, grid, initial, refs, fmt):
     is_text = p.type.kind == "Text"
     sheet.hide_gridlines(2)
     sheet.set_tab_color(GREEN)
-    sheet.set_zoom(95)
+    sheet.set_zoom(85 if height > 24 else 95)
     sheet.set_column_pixels(0, 0, 24)
     sheet.set_column_pixels(1, 1, 152)
-    sheet.set_column_pixels(2, 2, 280)
+    sheet.set_column_pixels(2, 2, 390 if is_text and p.type.width > 32 else 280)
     sheet.set_column_pixels(3, width + 10, PIXELS)
     sheet.set_default_row(15)
     for i in range(FIRST_Y - 1, FIRST_Y + height - 1):
@@ -58,6 +58,7 @@ def render(book, sheet, grid, initial, refs, fmt):
         bold=True,
         font_size=12,
         num_format="@" if is_text else "General",
+        shrink=is_text,
         indent=1,
         locked=False,
     )
@@ -81,7 +82,12 @@ def render(book, sheet, grid, initial, refs, fmt):
         else f"Enter a {p.type} value in C8."
     )
     sheet.merge_range("B10:C10", instruction, light)
-    sheet.merge_range("B11:C11", "Press Enter to recalculate the grid on the right.", light)
+    hint = (
+        "For web links, include https:// and press Enter."
+        if is_text and initial[p.name].startswith("https://")
+        else "Press Enter to recalculate the grid on the right."
+    )
+    sheet.merge_range("B11:C11", hint, light)
     sheet.merge_range("B13:C13", "02    Output", banner)
     for i, r in enumerate(grid.readouts, 14):
         sheet.write_string(f"B{i}", r.port.name, fmt["label"])

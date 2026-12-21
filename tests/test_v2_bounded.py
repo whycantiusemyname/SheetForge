@@ -195,8 +195,8 @@ class BoundedTests(FormulaCase):
         from unittest.mock import patch
 
         update = compile_python("def f(i: int):\n    a = [0]*129\n    a[i] = 1\n    return a")
-        with patch("sheetforge.v2.lowering.MAX_ROWS", 100), self.assertRaises(BudgetExceeded):
-            plan(update, steps=3)
+        with self.assertRaises(BudgetExceeded):
+            plan(update, steps=3, max_rows=100)
         wrapper = compile_python("def f(): return make()\ndef make(): return [0]*129")
         with patch("sheetforge.v2.bounded.DEFAULT_WORK", 200), self.assertRaises(BudgetExceeded):
             plan(wrapper, steps=2)
@@ -206,6 +206,22 @@ class BoundedTests(FormulaCase):
         self.compare(echo, [dict(s=s) for s in ("A", "xyz", "")], steps=2)
         with patch("sheetforge.v2.bounded.DEFAULT_WORK", 32), self.assertRaises(BudgetExceeded):
             plan(echo, steps=2)
+
+    def test_helper_row_limit_is_per_plan_and_never_truncates(self):
+        mod = compile_python("def f(x:int): return x+1")
+        grid = plan(mod)
+        n = len(grid.rows)
+        self.assertGreater(n, 1)
+        for limit in (False, True, 0, -1, 1.5, 400001):
+            with self.assertRaisesRegex(ForgeError, "helper row limit"):
+                plan(mod, max_rows=limit)
+        target = self.root / "limited.xlsx"
+        with self.assertRaisesRegex(BudgetExceeded, "helper rows"):
+            export(mod, {"x": 0}, target, max_rows=n - 1)
+        self.assertFalse(target.exists())
+        self.assertEqual(export(mod, {"x": 0}, target, max_rows=n), grid)
+        self.assertEqual(plan(mod, max_rows=400000), grid)
+        self.assertEqual(plan(mod), grid)
 
     def test_bound_is_explicit_and_formula_layout_is_independent_of_input(self):
         mod = compile_python(EUCLID)
@@ -235,6 +251,9 @@ class BoundedTests(FormulaCase):
         self.assertIn("bounded Excel (8 steps)", invoke(src, "--plan", "--steps", 8)[1])
         self.assertIn("STEP_LIMIT", invoke(src, "--steps", 8)[1])
         path = self.root / "budget.xlsx"
+        self.assertEqual(invoke(src, "--steps", 8, "--plan", "--max-rows", 1)[0], 2)
+        self.assertEqual(invoke(src, "--steps", 8, "-o", path, "--max-rows", 1)[0], 2)
+        self.assertEqual(invoke(src, "--steps", 8, "--plan", "--max-rows", 320000)[0], 0)
         self.assertEqual(invoke(src, "--steps", 0, "-o", path)[0], 2)
         self.assertFalse(path.exists())
         self.assertEqual(invoke(src, "--steps", 8, "-o", path)[0], 0)
