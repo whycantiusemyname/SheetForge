@@ -456,6 +456,43 @@ class WorksheetFrontEnd(unittest.TestCase):
             else:
                 self.assertEqual(result.status, "INDEX_ERROR")
 
+    def test_index_checks_both_coordinates_of_row_and_column_vectors(self):
+        for region, axes in (("A1:A3", "D1,E1"), ("A1:C1", "E1,D1")):
+            for singleton in ("E1", "1+0"):
+                spec = {
+                    "name": "pick",
+                    "sheet": "Data",
+                    "inputs": {"v": [region, "Int[3]"], "i": ["D1", "Int"], "j": ["E1", "Int"]},
+                    "outputs": {"result": ["F1", "Int"]},
+                    "cells": {"F1": f"=INDEX({region},{axes.replace('E1', singleton)})"},
+                }
+                machine = Machine(compile_sheet(spec))
+                for i, j in ((2, 1), (1, 0), (3, 2), (3, -1), (4, 1)):
+                    result = machine.run({"v": [9, 7, 8], "i": i, "j": j})
+                    if i > 3 or (singleton == "E1" and j != 1):
+                        self.assertEqual(result.status, "INDEX_ERROR")
+                    else:
+                        self.assertEqual(result.outputs, {"result": [9, 7, 8][i - 1]})
+
+    def test_memoized_cells_do_not_shorten_dependency_paths(self):
+        spec = {
+            "name": "chain",
+            "sheet": "Data",
+            "inputs": {"x": ["A1", "Int"]},
+            "cells": {f"A{i}": f"=A{i - 1}+1" for i in range(2, 69)},
+        }
+        for last in (64, 65, 66, 68):
+            outputs = [("mid", ["A33", "Int"]), ("far", [f"A{last}", "Int"])]
+            for order in (outputs, outputs[::-1]):
+                spec["outputs"] = dict(order)
+                if last <= 64:
+                    result = run(compile_sheet(spec), {"x": 9})
+                    self.assertEqual(result.outputs, {"mid": 41, "far": 72})
+                    self.assertEqual(list(result.outputs), list(spec["outputs"]))
+                else:
+                    with self.assertRaisesRegex(ForgeError, "dependency depth"):
+                        compile_sheet(spec)
+
     def test_logical_functions_are_strict_and_eager(self):
         expr = "=AND(B1>=0,NOT(OR(B1=1,B1>3)),D1:D2)"
         mod = formula(expr, "Bool", D1=True, D2=True)

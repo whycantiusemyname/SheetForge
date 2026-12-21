@@ -130,6 +130,8 @@ Use the visible Excel tab name in the map. Both standard and Strict Open XML wor
 
 The 4,096-cell limit counts formulas, stored values and inline strings. Formatting alone does not count. A formatted blank can be mapped as an input, but a formula cannot read an unmapped blank as zero. The 4 MiB limit per XML part still applies.
 
+Each dependency path can contain up to 64 cells, including the output and the input or constant at its end. Computing a shared cell earlier does not shorten that path. For a vector, `INDEX(range, position)` follows the vector. With both row and column supplied, SheetForge checks both coordinates against the worksheet rectangle, including the axis of length one.
+
 PivotTable results are static snapshots. The importer reads saved values and cannot refresh a PivotTable when its source inputs change. Avoid using PivotTable results as dependencies for live outputs.
 
 The importer uses exact integer values. Numeric cells storing `42`, `42.0` and `4.2E1` have the same meaning. Fractions and values outside the integer domain are rejected without rounding.

@@ -7,7 +7,7 @@ from ..ir import ForgeError
 from .builder import Builder, Ref, literal
 from .codec import load_json, parse_type
 from .formulas import MAX_CELLS, a1, address, area, parse
-from .model import BOOL, INT, Module, Port, Return
+from .model import BOOL, INT, Module, Port, Return, array
 from .verify import MAX_ARGUMENTS, MAX_PORTS, verify
 
 OPS = {
@@ -81,22 +81,38 @@ class _Region:
             self.cells[key] = value
         self.memo = {}
         self.active = set()
+        self.depths = []
         self.visits = 0
 
     def cell(self, name):
         pos = f"{self.sheet}!{name}"
-        if name in self.memo:
-            return self.memo[name]
         if name in self.active:
             raise ForgeError(f"Circular formula reference at {pos}.")
-        if len(self.active) >= 64:
+        if len(self.depths) >= 64:
             raise ForgeError(f"Cell dependency depth exceeded at {pos}.")
+        if name not in self.memo:
+            self.active.add(name)
+            self.depths.append(1)
+            try:
+                value = self.resolve(name, pos)
+                self.memo[name] = value, self.depths[-1]
+            finally:
+                self.depths.pop()
+                self.active.remove(name)
+        # A cached dependency still contributes its entire longest path.
+        value, depth = self.memo[name]
+        if len(self.depths) + depth > 64:
+            raise ForgeError(f"Cell dependency depth exceeded at {pos}.")
+        if self.depths:
+            self.depths[-1] = max(self.depths[-1], 1 + depth)
+        return value
+
+    def resolve(self, name, pos):
         if name in self.sources:
             value, indices = self.sources[name]
             if value.type.shape:
                 value = self.g.emit(pos, "get", value.type.element, value, *map(literal, indices))
         elif name in self.cells:
-            self.active.add(name)
             raw = self.cells[name]
             try:
                 if raw is None:
@@ -106,11 +122,8 @@ class _Region:
                 value = self.expression(parse(raw), pos) if type(raw) is str else literal(raw)
             except ForgeError as exc:
                 raise ForgeError(f"{pos} {exc}") from exc
-            finally:
-                self.active.remove(name)
         else:
             raise ForgeError(f"Blank or undeclared cell {pos}. Map it as a typed input.")
-        self.memo[name] = value
         return value
 
     def branch(self, node, pos):
@@ -134,11 +147,10 @@ class _Region:
             if len(ref.type.shape) != 1:
                 raise ForgeError("Supply both row and column for a matrix.")
         elif len(ref.type.shape) == 1:
-            # For a vector, the singleton axis must be the literal 1.
-            fixed = 1 if region.width == 1 else 0
-            if indices[fixed] != literal(1):
-                raise ForgeError("The singleton INDEX coordinate must be 1.")
-            indices.pop(fixed)
+            # Restore the worksheet axes so get checks the singleton coordinate
+            # too, including when it depends on an editable input.
+            shape = array(ref.type.element, region.height, region.width)
+            ref = self.g.emit(pos, "reshape", shape, ref)
         coords = [self.g.emit(pos, "sub", INT, v, literal(1)) for v in indices]
         return self.g.emit(pos, "get", ref.type.element, ref, *coords)
 
