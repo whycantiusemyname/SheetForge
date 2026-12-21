@@ -84,6 +84,9 @@ def _read_output(path, grid, case, values):
 
 
 def check_calc(root, programs, executable):
+    from sheetforge.v2 import compile_python
+    from sheetforge.v2.book import export as export_v2
+
     root = root.resolve()
     out = root / "recalculated"
     out.mkdir()
@@ -123,11 +126,36 @@ def check_calc(root, programs, executable):
             path = root / f"{case.name}-{i}.xlsx"
             grid = export(case.program, values, path, case.steps)
             jobs.append((path, grid, case, values))
-    result = invoke("--convert-to", "xlsx", "--outdir", str(out), *(str(job[0]) for job in jobs))
+    boolean_book = root / "v2-boolean.xlsx"
+    boolean_grid = export_v2(
+        compile_python("def flags(x:int): return x > 0, x < 0"), {"x": 7}, boolean_book
+    )
+    result = invoke(
+        "--convert-to",
+        "xlsx",
+        "--outdir",
+        str(out),
+        str(boolean_book),
+        *(str(job[0]) for job in jobs),
+    )
+    with ZipFile(out / boolean_book.name) as package:
+        sheet = ET.fromstring(package.read("xl/worksheets/sheet1.xml"))
+        cells = {c.attrib["r"]: c for c in sheet.iter(NS + "c")}
+        for region, expected in zip(boolean_grid.outputs, ("1", "0"), strict=True):
+            (address,) = region.cells()
+            cell = cells[address]
+            if cell.get("t") != "b" or cell.findtext(NS + "v") != expected:
+                raise AssertionError(f"Calc lost Boolean type or value at Run!{address}")
     steps = 0
     for path, grid, case, values in jobs:
         converted = out / path.name
         if not converted.is_file():
             raise AssertionError(f"Calc produced no {path.name}. Converter output {result[-400:]}")
         steps += _read_output(converted, grid, case, values)
-    return {"engine": version, "workbooks": len(jobs), "runs": len(jobs), "executed_steps": steps}
+    return {
+        "engine": version,
+        "workbooks": len(jobs) + 1,
+        "runs": len(jobs) + 1,
+        "executed_steps": steps,
+        "v2_boolean_outputs": 2,
+    }

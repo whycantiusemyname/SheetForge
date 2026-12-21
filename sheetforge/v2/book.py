@@ -43,6 +43,10 @@ def _formulas(grid):
                 if type(v) is str
                 else atom(v)
             )
+            if region.port.type.kind == "Bool":
+                # Calc can inherit the helper cell's numeric format through a
+                # bare reference. Return a logical value, even after XLSX resave.
+                body = f"NOT(NOT({body}))"
             run[cell] = f'IF($C$4="RETURNED",{body},"")'
     for i, row in enumerate(grid.rows, FIRST_CALC):
         if row.value:
