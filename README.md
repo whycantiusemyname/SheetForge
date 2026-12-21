@@ -10,6 +10,8 @@ Code Olympics Winter Championship 2026 · **Precision**
 
 ## Open the local Studio
 
+![Studio with the championship QR code, editable Python and formula counts](docs/studio.png)
+
 ```sh
 uv run --python 3.12 --with XlsxWriter==3.2.9 python -m sheetforge.studio
 ```
@@ -121,6 +123,10 @@ The [seeded generator](tests/test_differential.py) compares 163,840 input cases 
 - [Export tests](tests/test_v2_layout.py) read the stored formulas and recalculate them without trusting cached answers. [Bounded loops](tests/test_v2_bounded.py) must clear incomplete results and recover after valid edits.
 - [Desktop Excel](tests/v2_excel.py) receives repeated edits and is compared with the IR. The portable evaluator covers the emitted formula vocabulary and cannot establish native Excel compatibility on its own.
 - [Studio tests](tests/test_studio.py) cover input validation, export limits, download retention and isolation between requests.
+
+## Local fonts
+
+Studio bundles the Latin variable fonts [Manrope](sheetforge/studio/static/manrope.LICENSE.txt) and [JetBrains Mono](sheetforge/studio/static/jetbrains-mono.LICENSE.txt) under the SIL Open Font License. No font service is contacted.
 
 ## AI disclosure
 

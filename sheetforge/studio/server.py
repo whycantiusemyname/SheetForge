@@ -184,6 +184,8 @@ class Handler(BaseHTTPRequestHandler):
         if path in files:
             name, mime = files[path]
             return self.send(200, (ASSETS / name).read_bytes(), mime + "; charset=utf-8")
+        if path in ("/manrope.woff2", "/jetbrains-mono.woff2"):
+            return self.send(200, (ASSETS / path[1:]).read_bytes(), "font/woff2")
         if path == "/api/config":
             # Only bundled examples have a saved illustration. User edits always
             # go through inspect, preview and export without a result cache.

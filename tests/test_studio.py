@@ -44,6 +44,11 @@ class StudioTests(unittest.TestCase):
             return exc.code, exc.headers, exc.read()
 
     def test_assets_and_config_are_self_contained(self):
+        for font in ("/manrope.woff2", "/jetbrains-mono.woff2"):
+            status, headers, body = self.request(font)
+            self.assertEqual(
+                (status, headers["Content-Type"], body[:4]), (200, "font/woff2", b"wOF2")
+            )
         for path in ("/", "/app.js", "/style.css"):
             status, headers, body = self.request(path)
             self.assertEqual(status, 200)

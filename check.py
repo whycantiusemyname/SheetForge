@@ -38,7 +38,7 @@ def source_fingerprint():
         files.extend((ROOT / folder).rglob("*.py"))
     files.extend((ROOT / "examples").rglob("*.json"))
     files.extend((ROOT / "examples").rglob("*.sfir"))
-    for ext in ("html", "css", "js"):
+    for ext in ("html", "css", "js", "woff2"):
         files.extend((ROOT / "sheetforge").rglob("*." + ext))
     for path in sorted(files):
         name = path.relative_to(ROOT).as_posix().encode("utf-8")
